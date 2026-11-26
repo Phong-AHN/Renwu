@@ -22,7 +22,8 @@ task detail đầy đủ, cộng tác thời gian thực, Docs, Dashboards, Goal
 | Popover | @floating-ui/react | Dropdown/picker định vị chuẩn |
 | Charts | Recharts | Dashboard widgets |
 | Backend | Node 22 + Express 5 + TypeScript (tsx) | Đơn giản, nhanh |
-| DB | SQLite + Prisma 6 | Không cần cài DB server, chạy ngay |
+| DB | PostgreSQL + Prisma 6 (ban đầu SQLite) | Chuyển sang Postgres khi lên Railway |
+| Queue / worker | Redis + BullMQ | Job nền (nhắc hạn, dọn dẹp) và Socket.IO đa instance |
 | Auth | JWT + bcrypt | Stateless |
 | Realtime | Socket.IO | Đồng bộ task/comment/notification/chat giữa các tab/người dùng |
 | Upload | multer → `server/uploads` | Attachments |
@@ -113,3 +114,14 @@ SSO/billing, mobile app, collaborative editing đồng thời từng ký tự (D
   - Legend biểu đồ tròn tràn lên header widget; tin nhắn seed hiện “(edited)”; Calendar tháng quá rối.
 - Quyết định đáng chú ý: `prisma db push --force-reset` bị Prisma chặn khi chạy bởi AI agent, nên
   `db:reset` dùng `db push` thường + seed tự xoá dữ liệu cũ (an toàn hơn cho người dùng).
+
+## 8. Đổi tên & triển khai Railway (2026-11-26)
+- Đổi tên TaskFlow → **Renwu** (任务 — “nhiệm vụ”); tài khoản demo `@renwu.dev`, tiền tố ID mặc định `RW`.
+- Chuyển SQLite → PostgreSQL (migration Prisma), thêm Redis (Socket.IO adapter + BullMQ) và service worker
+  (nhắc hạn, tự dừng timer > 12h, dọn thông báo).
+- Railway project `renwu`: services `renwu` (web, volume `/data`), `renwu-worker`, `Postgres`, `Redis`;
+  domain https://renwu-production.up.railway.app.
+- Quyết định: cấu hình service bằng CLI/GraphQL thay cho `railway.json` (Config as Code ngừng hỗ trợ từ
+  2026-12-01; gói SDK cho IaC không cài được trong phiên này). Postgres không mở cổng public.
+- Lỗi phát hiện khi chạy trên production và đã sửa: seed chạy ở UTC làm lệch hạn chót một ngày (giờ VN) →
+  tính ngày theo `SEED_TZ`; worker khởi động trước khi web migrate xong → worker chờ schema + retry job.

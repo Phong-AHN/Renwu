@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { isToday, isYesterday } from 'date-fns';
-import { AtSign, Bell, CheckCheck, Clock, Eye, EyeOff, Inbox as InboxIcon, MessageSquare, Trash2, Undo2, UserPlus, CircleDot, Calendar, Flag } from 'lucide-react';
+import { AlertCircle, AtSign, Bell, CheckCheck, Clock, Eye, EyeOff, Inbox as InboxIcon, MessageSquare, Trash2, Undo2, UserPlus, CircleDot, Calendar, Flag } from 'lucide-react';
 import { api, queryClient } from '../lib/api';
 import { useWorkspace } from '../lib/hooks';
 import type { Notification } from '../lib/types';
@@ -21,6 +21,8 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   status: <CircleDot size={11} />,
   due_date: <Calendar size={11} />,
   priority: <Flag size={11} />,
+  due_soon: <Clock size={11} />,
+  overdue: <AlertCircle size={11} />,
 };
 
 export default function InboxPage() {
@@ -120,7 +122,13 @@ export default function InboxPage() {
                       className={cn('group flex cursor-pointer items-start gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-hover', !n.read && 'bg-primary-soft/30')}
                     >
                       <div className="relative mt-0.5">
-                        <Avatar user={n.actor ?? { name: '?', color: '#87909E' }} size="md" />
+                        {n.actor ? (
+                          <Avatar user={n.actor} size="md" />
+                        ) : (
+                          <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-white', n.type === 'overdue' ? 'bg-[#E44C4C]' : 'bg-[#F8AE00]')}>
+                            <Clock size={14} />
+                          </span>
+                        )}
                         <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-surface bg-primary text-white">
                           {TYPE_ICON[n.type] ?? <Bell size={9} />}
                         </span>
@@ -134,7 +142,13 @@ export default function InboxPage() {
                           </div>
                         )}
                         <p className="text-[13px] text-fg-muted">
-                          <b className="font-medium text-fg">{n.actor?.name ?? 'Someone'}</b> {n.text}
+                          {n.actor ? (
+                            <>
+                              <b className="font-medium text-fg">{n.actor.name}</b> {n.text}
+                            </>
+                          ) : (
+                            <span className={cn('font-medium', n.type === 'overdue' ? 'text-[#E44C4C]' : 'text-[#B07A00] dark:text-[#f3c969]')}>⏰ {n.text}</span>
+                          )}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">

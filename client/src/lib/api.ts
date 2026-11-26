@@ -85,7 +85,7 @@ export function connectSocket(token: string) {
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
     const ws = useUI.getState().workspaceId;
     if ((n as any).workspaceId && (n as any).workspaceId !== ws) return;
-    toast(`${n.actor?.name ?? 'Someone'} ${n.text}`, {
+    toast(n.actor ? `${n.actor.name} ${n.text}` : n.text, {
       description: n.task?.name,
       action: n.task ? { label: 'Open', onClick: () => useUI.getState().openTask(n.task!.id) } : undefined,
     });

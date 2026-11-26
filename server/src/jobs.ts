@@ -37,13 +37,14 @@ export async function runDueReminders() {
       await markReminded(t.id, due);
       continue;
     }
-    const hours = Math.ceil((due.getTime() - now) / HOUR);
-    const text = hours <= 0 ? 'This task is overdue' : `This task is due in ${hours} hour${hours === 1 ? '' : 's'}`;
+    const hours = Math.max(1, Math.round((due.getTime() - now) / HOUR));
+    const overdue = due.getTime() <= now;
+    const text = overdue ? 'This task is overdue' : `This task is due in ${hours} hour${hours === 1 ? '' : 's'}`;
     await notifyUsers({
       workspaceId: t.workspaceId,
       actorId: null,
       taskId: t.id,
-      type: hours <= 0 ? 'overdue' : 'due_soon',
+      type: overdue ? 'overdue' : 'due_soon',
       text,
       userIds: t.assignees.map((a) => a.userId),
     });
