@@ -149,7 +149,7 @@ function Preferences() {
   };
   return (
     <>
-      <Header title="Preferences" description="Personalize how TaskFlow looks and behaves." />
+      <Header title="Preferences" description="Personalize how Renwu looks and behaves." />
       <div className="card p-6">
         <h3 className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
           <Palette size={16} /> Appearance
@@ -235,7 +235,7 @@ function WorkspaceSettings() {
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-fg-muted">Task ID prefix</span>
           <input className="input h-9 w-40 font-mono uppercase" maxLength={6} value={prefix} onChange={(e) => setPrefix(e.target.value)} disabled={!isAdmin} />
-          <span className="mt-1 block text-xs text-fg-faint">Tasks will be numbered like {prefix.toUpperCase() || 'TF'}-42</span>
+          <span className="mt-1 block text-xs text-fg-faint">Tasks will be numbered like {prefix.toUpperCase() || 'RW'}-42</span>
         </label>
         <div className="flex justify-end">
           <button className="btn btn-primary" disabled={!isAdmin} onClick={save}>

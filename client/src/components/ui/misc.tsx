@@ -164,5 +164,5 @@ export function ProgressRing({ value, size = 40, stroke = 4, color = '#7B68EE' }
 }
 
 export function Logo({ size = 24 }: { size?: number }) {
-  return <img src="/logo.svg" width={size} height={size} alt="TaskFlow" className="shrink-0" />;
+  return <img src="/logo.svg" width={size} height={size} alt="Renwu" className="shrink-0" />;
 }

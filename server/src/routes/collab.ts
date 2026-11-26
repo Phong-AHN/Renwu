@@ -145,8 +145,8 @@ router.get('/search', async (req, res) => {
         workspaceId,
         archived: false,
         OR: [
-          { name: { contains: q } },
-          { description: { contains: q } },
+          { name: { contains: q, mode: 'insensitive' as const } },
+          { description: { contains: q, mode: 'insensitive' as const } },
           ...(seqMatch ? [{ seq: Number(seqMatch[1]) }] : []),
         ],
       },
@@ -161,27 +161,27 @@ router.get('/search', async (req, res) => {
       orderBy: { updatedAt: 'desc' },
     }),
     prisma.list.findMany({
-      where: { name: { contains: q }, archived: false, space: { workspaceId } },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId } },
       select: { id: true, name: true, color: true, space: { select: { name: true, color: true } } },
       take: 6,
     }),
     prisma.folder.findMany({
-      where: { name: { contains: q }, archived: false, space: { workspaceId } },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId } },
       select: { id: true, name: true, space: { select: { name: true, color: true } } },
       take: 5,
     }),
     prisma.space.findMany({
-      where: { name: { contains: q }, archived: false, workspaceId },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, workspaceId },
       select: { id: true, name: true, color: true },
       take: 5,
     }),
     prisma.doc.findMany({
-      where: { workspaceId, archived: false, OR: [{ title: { contains: q } }, { content: { contains: q } }] },
+      where: { workspaceId, archived: false, OR: [{ title: { contains: q, mode: 'insensitive' as const } }, { content: { contains: q, mode: 'insensitive' as const } }] },
       select: { id: true, title: true, icon: true, updatedAt: true },
       take: 6,
     }),
     prisma.user.findMany({
-      where: { memberships: { some: { workspaceId } }, OR: [{ name: { contains: q } }, { email: { contains: q } }] },
+      where: { memberships: { some: { workspaceId } }, OR: [{ name: { contains: q, mode: 'insensitive' as const } }, { email: { contains: q, mode: 'insensitive' as const } }] },
       select: userSelect,
       take: 5,
     }),

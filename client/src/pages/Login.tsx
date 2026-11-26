@@ -44,7 +44,7 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
         <div className="absolute -right-32 -bottom-40 h-[460px] w-[460px] rounded-full bg-[#FF5C93] opacity-30 blur-[120px]" />
         <div className="relative flex items-center gap-2.5">
           <Logo size={34} />
-          <span className="text-xl font-bold tracking-tight">TaskFlow</span>
+          <span className="text-xl font-bold tracking-tight">Renwu</span>
         </div>
         <div className="relative mt-auto max-w-md">
           <h1 className="text-[40px] leading-[1.1] font-bold tracking-tight">One app to replace them all.</h1>
@@ -57,14 +57,14 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
             ))}
           </ul>
         </div>
-        <p className="relative mt-auto text-xs text-white/40">© {new Date().getFullYear()} TaskFlow</p>
+        <p className="relative mt-auto text-xs text-white/40">© {new Date().getFullYear()} Renwu</p>
       </div>
 
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-[400px]">
           <div className="mb-8 flex items-center gap-2 lg:hidden">
             <Logo size={30} />
-            <span className="text-lg font-bold">TaskFlow</span>
+            <span className="text-lg font-bold">Renwu</span>
           </div>
           <h2 className="text-[26px] font-bold tracking-tight">{mode === 'login' ? 'Welcome back!' : 'Create your account'}</h2>
           <p className="mt-1 text-[14px] text-fg-muted">{mode === 'login' ? 'Log in to continue to your workspace.' : 'Get started for free — no credit card needed.'}</p>
@@ -93,7 +93,7 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
 
           {mode === 'login' && (
             <button
-              onClick={() => submit(undefined, { email: 'demo@taskflow.dev', password: 'password123' })}
+              onClick={() => submit(undefined, { email: 'demo@renwu.dev', password: 'password123' })}
               disabled={busy}
               className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-dashed border-primary/50 bg-primary-soft/50 text-[13px] font-medium text-primary hover:bg-primary-soft"
             >

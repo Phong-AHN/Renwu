@@ -15,20 +15,34 @@ const day = (n: number, hour = 17) => {
 const ago = (hours: number) => new Date(Date.now() - hours * 3600 * 1000);
 
 async function main() {
-  console.log('Resetting data…');
-  // Cascades remove everything under workspaces.
-  await prisma.task.deleteMany();
-  await prisma.workspace.deleteMany();
-  await prisma.user.deleteMany();
+  // Safety: only ever wipe data when explicitly asked (`--reset`). Without it the seed
+  // runs on an empty database only, so it is safe to call on every deploy.
+  const reset = process.argv.includes('--reset');
+  if (process.env.SEED_DEMO === 'false' && !reset) {
+    console.log('SEED_DEMO=false — skipping demo data.');
+    return;
+  }
+  const existing = await prisma.user.count();
+  if (existing > 0 && !reset) {
+    console.log(`Database already has ${existing} users — skipping seed (use --reset to wipe and reseed).`);
+    return;
+  }
+  if (reset) {
+    console.log('Resetting data…');
+    // Tasks first: they reference statuses with ON DELETE RESTRICT.
+    await prisma.task.deleteMany();
+    await prisma.workspace.deleteMany();
+    await prisma.user.deleteMany();
+  }
 
   const hash = await bcrypt.hash('password123', 10);
   const people = [
-    { name: 'Minh Nguyen', email: 'demo@taskflow.dev', color: '#7B68EE', title: 'Head of Operations' },
-    { name: 'Linh Tran', email: 'linh@taskflow.dev', color: '#FF5C93', title: 'Marketing Lead' },
-    { name: 'Huy Pham', email: 'huy@taskflow.dev', color: '#0AB4FF', title: 'Senior Engineer' },
-    { name: 'Sarah Chen', email: 'sarah@taskflow.dev', color: '#00B884', title: 'Product Designer' },
-    { name: 'David Kim', email: 'david@taskflow.dev', color: '#FFA12F', title: 'Backend Engineer' },
-    { name: 'Mai Le', email: 'mai@taskflow.dev', color: '#9B59B6', title: 'Content Strategist' },
+    { name: 'Minh Nguyen', email: 'demo@renwu.dev', color: '#7B68EE', title: 'Head of Operations' },
+    { name: 'Linh Tran', email: 'linh@renwu.dev', color: '#FF5C93', title: 'Marketing Lead' },
+    { name: 'Huy Pham', email: 'huy@renwu.dev', color: '#0AB4FF', title: 'Senior Engineer' },
+    { name: 'Sarah Chen', email: 'sarah@renwu.dev', color: '#00B884', title: 'Product Designer' },
+    { name: 'David Kim', email: 'david@renwu.dev', color: '#FFA12F', title: 'Backend Engineer' },
+    { name: 'Mai Le', email: 'mai@renwu.dev', color: '#9B59B6', title: 'Content Strategist' },
   ];
   const users: Awaited<ReturnType<typeof prisma.user.create>>[] = [];
   for (const p of people) users.push(await prisma.user.create({ data: { ...p, passwordHash: hash } }));
@@ -291,7 +305,7 @@ async function main() {
       start: -5,
       tags: ['q4', 'content'],
       est: 480,
-      desc: '<h2>Goal</h2><p>Lock the core narrative for <strong>TaskFlow v2.0</strong> before the creative sprint starts.</p><ul><li><p>Primary message: <em>one app to replace them all</em></p></li><li><p>Three proof points with customer quotes</p></li><li><p>Competitive positioning vs. legacy tools</p></li></ul><blockquote><p>Keep it short enough to fit on a billboard.</p></blockquote>',
+      desc: '<h2>Goal</h2><p>Lock the core narrative for <strong>Renwu v2.0</strong> before the creative sprint starts.</p><ul><li><p>Primary message: <em>one app to replace them all</em></p></li><li><p>Three proof points with customer quotes</p></li><li><p>Competitive positioning vs. legacy tools</p></li></ul><blockquote><p>Keep it short enough to fit on a billboard.</p></blockquote>',
       subs: [
         ['Draft messaging doc', 'PUBLISHED', [linh.id]],
         ['Stakeholder review', 'IN PROGRESS', [minh.id]],
@@ -496,7 +510,7 @@ async function main() {
       creatorId: minh.id,
       order: 1000,
       content:
-        '<h1>Welcome to AHN Media 👋</h1><p>This handbook explains how we work, communicate and ship. Read it in your first week.</p><h2>Our values</h2><ol><li><p><strong>Default to transparency</strong> — write things down.</p></li><li><p><strong>Bias for action</strong> — small steps, shipped often.</p></li><li><p><strong>Care deeply</strong> — about our users and each other.</p></li></ol><h2>How we use TaskFlow</h2><ul><li><p>Every piece of work lives in a <strong>task</strong> inside a List.</p></li><li><p>Use <code>@mentions</code> in comments instead of DMs for task discussions.</p></li><li><p>Keep statuses up to date — the Board view is our daily standup.</p></li></ul><blockquote><p>If it\'s not in TaskFlow, it doesn\'t exist.</p></blockquote>',
+        '<h1>Welcome to AHN Media 👋</h1><p>This handbook explains how we work, communicate and ship. Read it in your first week.</p><h2>Our values</h2><ol><li><p><strong>Default to transparency</strong> — write things down.</p></li><li><p><strong>Bias for action</strong> — small steps, shipped often.</p></li><li><p><strong>Care deeply</strong> — about our users and each other.</p></li></ol><h2>How we use Renwu</h2><ul><li><p>Every piece of work lives in a <strong>task</strong> inside a List.</p></li><li><p>Use <code>@mentions</code> in comments instead of DMs for task discussions.</p></li><li><p>Keep statuses up to date — the Board view is our daily standup.</p></li></ul><blockquote><p>If it\'s not in Renwu, it doesn\'t exist.</p></blockquote>',
     },
   });
   await prisma.doc.create({
@@ -519,7 +533,7 @@ async function main() {
       icon: '🧰',
       creatorId: huy.id,
       order: 2000,
-      content: '<p>TaskFlow for work management, Figma for design, GitHub for code, Google Workspace for docs and email.</p>',
+      content: '<p>Renwu for work management, Figma for design, GitHub for code, Google Workspace for docs and email.</p>',
     },
   });
   await prisma.doc.create({
@@ -600,7 +614,7 @@ async function main() {
     ],
   });
   const g2 = await prisma.goal.create({
-    data: { workspaceId: ws.id, name: 'Ship TaskFlow v2.0', description: 'Realtime collaboration, new task view, Gantt.', color: '#0AB4FF', folder: 'Q4 2026', dueDate: day(14), ownerId: huy.id },
+    data: { workspaceId: ws.id, name: 'Ship Renwu v2.0', description: 'Realtime collaboration, new task view, Gantt.', color: '#0AB4FF', folder: 'Q4 2026', dueDate: day(14), ownerId: huy.id },
   });
   await prisma.goalTarget.createMany({
     data: [
@@ -667,7 +681,7 @@ async function main() {
   });
 
   console.log(`Seeded ${seq} tasks in "${ws.name}".`);
-  console.log('Login: demo@taskflow.dev / password123');
+  console.log('Login: demo@renwu.dev / password123');
 }
 
 main()

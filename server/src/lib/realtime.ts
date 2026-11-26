@@ -1,11 +1,36 @@
 import type { Server as HttpServer } from 'http';
 import { Server } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
+import type { Emitter } from '@socket.io/redis-emitter';
 import { prisma, verifyToken } from './core.js';
+import { createRedis, hasRedis } from './redis.js';
 
+/**
+ * Events go out through the Socket.IO server in the web process, or through a Redis
+ * emitter in the worker process. With Redis configured, the adapter fans events out
+ * across every web instance, so the app can scale horizontally.
+ */
 let io: Server | null = null;
+let emitter: Emitter | null = null;
+
+type Broadcaster = Pick<Server, 'to' | 'in'>;
+const target = (): Broadcaster | null => io ?? (emitter as unknown as Broadcaster | null);
+
+export function setEmitter(e: Emitter) {
+  emitter = e;
+}
 
 export function initRealtime(server: HttpServer) {
   io = new Server(server, { cors: { origin: true, credentials: true }, path: '/socket.io' });
+
+  if (hasRedis()) {
+    const pub = createRedis();
+    const sub = pub.duplicate();
+    pub.on('error', (e) => console.error('[redis pub]', e.message));
+    sub.on('error', (e) => console.error('[redis sub]', e.message));
+    io.adapter(createAdapter(pub, sub));
+    console.log('Realtime: Redis adapter enabled');
+  }
 
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token as string | undefined;
@@ -30,12 +55,12 @@ export function initRealtime(server: HttpServer) {
 
     // Lightweight presence: who is viewing which task.
     socket.on('presence:task', (payload: { workspaceId: string; taskId: string | null }) => {
-      if (!payload?.workspaceId) return;
+      if (!payload?.workspaceId || !socket.rooms.has(`ws:${payload.workspaceId}`)) return;
       socket.to(`ws:${payload.workspaceId}`).emit('presence:task', { userId, taskId: payload.taskId });
     });
 
     socket.on('chat:typing', (payload: { workspaceId: string; channelId: string }) => {
-      if (!payload?.workspaceId) return;
+      if (!payload?.workspaceId || !socket.rooms.has(`ws:${payload.workspaceId}`)) return;
       socket.to(`ws:${payload.workspaceId}`).emit('chat:typing', { userId, channelId: payload.channelId });
     });
   });
@@ -46,21 +71,23 @@ export type QueryKey = (string | number | null)[];
 
 /** Tell every client in the workspace (except the originating socket) to refetch these query keys. */
 export function invalidate(workspaceId: string, keys: QueryKey[], exceptSocket?: string) {
-  if (!io) return;
-  const room = io.to(`ws:${workspaceId}`);
+  const t = target();
+  if (!t) return;
+  const room = t.to(`ws:${workspaceId}`);
   (exceptSocket ? room.except(exceptSocket) : room).emit('invalidate', { keys });
 }
 
 export function emitToWorkspace(workspaceId: string, event: string, payload: unknown, exceptSocket?: string) {
-  if (!io) return;
-  const room = io.to(`ws:${workspaceId}`);
+  const t = target();
+  if (!t) return;
+  const room = t.to(`ws:${workspaceId}`);
   (exceptSocket ? room.except(exceptSocket) : room).emit(event, payload);
 }
 
 export function emitToUser(userId: string, event: string, payload: unknown) {
-  io?.to(`user:${userId}`).emit(event, payload);
+  target()?.to(`user:${userId}`).emit(event, payload);
 }
 
 export function joinUserToWorkspace(userId: string, workspaceId: string) {
-  io?.in(`user:${userId}`).socketsJoin(`ws:${workspaceId}`);
+  target()?.in(`user:${userId}`).socketsJoin(`ws:${workspaceId}`);
 }

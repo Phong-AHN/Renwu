@@ -9,7 +9,7 @@ try {
 }
 
 export const prisma = new PrismaClient();
-export const JWT_SECRET = process.env.JWT_SECRET || 'taskflow-dev-secret-change-me';
+export const JWT_SECRET = process.env.JWT_SECRET || 'renwu-dev-secret-change-me';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace

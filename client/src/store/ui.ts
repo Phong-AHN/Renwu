@@ -76,7 +76,7 @@ export const useUI = create<UIState>()(
       setLastView: (location, viewId) => set((s) => ({ lastViews: { ...s.lastViews, [location]: viewId } })),
     }),
     {
-      name: 'tf-ui',
+      name: 'renwu-ui',
       partialize: (s) => ({
         workspaceId: s.workspaceId,
         sidebarCollapsed: s.sidebarCollapsed,

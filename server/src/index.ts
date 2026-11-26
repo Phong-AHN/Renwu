@@ -5,7 +5,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { ZodError } from 'zod';
-import { HttpError, requireAuth } from './lib/core.js';
+import { HttpError, prisma, requireAuth } from './lib/core.js';
+import { hasRedis } from './lib/redis.js';
 import { initRealtime } from './lib/realtime.js';
 import authRoutes from './routes/auth.js';
 import workspaceRoutes from './routes/workspaces.js';
@@ -19,11 +20,17 @@ const PORT = Number(process.env.PORT) || 4000;
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1); // behind Railway's edge proxy
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 
-app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, time: new Date().toISOString() });
+app.get('/api/health', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true, db: 'up', redis: hasRedis() ? 'configured' : 'off', time: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ ok: false, db: 'down' });
+  }
 });
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.use('/api/auth', authRoutes);
@@ -34,9 +41,12 @@ app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not foun
 // Serve the built client (production) from the same origin.
 const clientDist = path.resolve(__dirname, '../../client/dist');
 if (fs.existsSync(clientDist)) {
+  // Hashed assets can be cached forever; index.html must always be revalidated.
+  app.use('/assets', express.static(path.join(clientDist, 'assets'), { immutable: true, maxAge: '1y' }));
   app.use(express.static(clientDist, { index: false, maxAge: '1h' }));
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/socket.io')) return next();
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(clientDist, 'index.html'));
   });
 }
@@ -56,5 +66,13 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 const server = http.createServer(app);
 initRealtime(server);
 server.listen(PORT, () => {
-  console.log(`TaskFlow API listening on http://localhost:${PORT}`);
+  console.log(`Renwu API listening on http://localhost:${PORT}`);
 });
+
+const shutdown = (signal: string) => {
+  console.log(`${signal} received, shutting down`);
+  server.close(() => void prisma.$disconnect().finally(() => process.exit(0)));
+  setTimeout(() => process.exit(0), 8000).unref();
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

@@ -1,6 +1,6 @@
-# Kế hoạch: TaskFlow — bản clone nền tảng ClickUp
+# Kế hoạch: Renwu — bản clone nền tảng ClickUp
 
-> Tên sản phẩm dùng trong app là **TaskFlow** (không dùng tên/logo ClickUp để tránh vấn đề thương hiệu),
+> Tên sản phẩm dùng trong app là **Renwu** (không dùng tên/logo ClickUp để tránh vấn đề thương hiệu),
 > nhưng bố cục, luồng sử dụng và tính năng bám sát ClickUp 3.0.
 
 ## 1. Mục tiêu

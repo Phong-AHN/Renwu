@@ -1,4 +1,4 @@
-// TaskFlow data model — mirrors ClickUp's hierarchy:
+// Renwu data model — mirrors ClickUp's hierarchy:
 // Workspace → Space → (Folder) → List → Task → Subtask
 
 generator client {
@@ -6,8 +6,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = "file:./dev.db"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model User {
@@ -43,7 +43,7 @@ model Workspace {
   id        String   @id @default(cuid())
   name      String
   color     String   @default("#7B68EE")
-  prefix    String   @default("TF")
+  prefix    String   @default("RW")
   taskSeq   Int      @default(0)
   createdAt DateTime @default(now())
 
@@ -158,6 +158,8 @@ model Task {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   closedAt     DateTime?
+  // Due date for which the worker already sent a reminder (re-arms when the due date changes).
+  remindedDueAt DateTime?
 
   workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   list          List               @relation(fields: [listId], references: [id], onDelete: Cascade)
@@ -181,6 +183,7 @@ model Task {
   @@index([listId])
   @@index([workspaceId])
   @@index([parentId])
+  @@index([dueDate])
 }
 
 model TaskAssignee {

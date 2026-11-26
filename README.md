@@ -1,10 +1,10 @@
-# TaskFlow — bản clone ClickUp (full-stack)
+# Renwu — bản clone ClickUp (full-stack)
 
 Ứng dụng quản lý công việc full-stack tái hiện trải nghiệm cốt lõi của **ClickUp 3.0**: hệ phân cấp
 Workspace → Space → Folder → List → Task → Subtask, 6 kiểu view trên cùng dữ liệu, task detail đầy đủ,
 cộng tác realtime, Docs, Dashboards, Goals, Inbox, Chat, Time tracking.
 
-> Sản phẩm dùng tên **TaskFlow** và logo riêng (không dùng thương hiệu ClickUp), còn bố cục, luồng thao tác
+> Sản phẩm dùng tên **Renwu** và logo riêng (không dùng thương hiệu ClickUp), còn bố cục, luồng thao tác
 > và tính năng bám sát ClickUp. Kế hoạch & phạm vi chi tiết: xem [PLAN.md](PLAN.md).
 
 ![List view](docs/screenshots/list-view.png)
@@ -22,10 +22,10 @@ Mở **http://localhost:5173** và bấm **“Explore the demo workspace”**, h
 
 | Email | Mật khẩu | Vai trò |
 |---|---|---|
-| `demo@taskflow.dev` | `password123` | Owner (Minh Nguyen) |
-| `linh@taskflow.dev`, `huy@taskflow.dev`, `sarah@…`, `david@…`, `mai@…` | `password123` | Thành viên khác |
+| `demo@renwu.dev` | `password123` | Owner (Minh Nguyen) |
+| `linh@renwu.dev`, `huy@renwu.dev`, `sarah@…`, `david@…`, `mai@…` | `password123` | Thành viên khác |
 
-Mẹo thử realtime: mở thêm một cửa sổ ẩn danh, đăng nhập `linh@taskflow.dev`, rồi thay đổi task/chat ở
+Mẹo thử realtime: mở thêm một cửa sổ ẩn danh, đăng nhập `linh@renwu.dev`, rồi thay đổi task/chat ở
 cửa sổ kia — thay đổi hiện ngay, comment có `@mention` sẽ bắn thông báo.
 
 ### Các lệnh khác

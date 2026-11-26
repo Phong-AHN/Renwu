@@ -45,7 +45,7 @@ export async function createWorkspaceWithDefaults(userId: string, name: string, 
     data: {
       name,
       color,
-      prefix: name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'TF',
+      prefix: name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'RW',
       members: { create: { userId, role: 'owner' } },
     },
   });

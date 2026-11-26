@@ -1,6 +1,7 @@
 import type { Prisma, Status } from '@prisma/client';
 import { prisma, userSelect, parseJSON, toDate, badRequest, notFound, htmlToText } from './core.js';
 import { emitToUser, invalidate } from './realtime.js';
+import { enqueue } from './queue.js';
 
 export const taskInclude = {
   status: true,
@@ -191,7 +192,8 @@ export async function logActivity(taskId: string, userId: string, type: string, 
 
 export async function notifyUsers(opts: {
   workspaceId: string;
-  actorId: string;
+  /** null for system notifications (e.g. reminders sent by the worker). */
+  actorId: string | null;
   taskId?: string | null;
   type: string;
   text: string;
@@ -199,7 +201,7 @@ export async function notifyUsers(opts: {
 }) {
   const recipients = [...new Set(opts.userIds)].filter((u) => u && u !== opts.actorId);
   if (!recipients.length) return;
-  const actor = await prisma.user.findUnique({ where: { id: opts.actorId }, select: userSelect });
+  const actor = opts.actorId ? await prisma.user.findUnique({ where: { id: opts.actorId }, select: userSelect }) : null;
   for (const userId of recipients) {
     const n = await prisma.notification.create({
       data: {
@@ -381,6 +383,11 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
     }
   }
   for (const [type, d] of activities) await logActivity(taskId, userId, type, d);
+  // A due date landing inside the next 24h gets its reminder from the worker right away.
+  const newDue = data.dueDate as Date | null | undefined;
+  if (newDue && newDue.getTime() - Date.now() < 24 * 3600 * 1000) {
+    await enqueue('due-reminders', {}, { jobId: `due-${taskId}-${newDue.getTime()}` });
+  }
   if (notes.length) {
     const audience = await taskAudience(taskId);
     for (const n of notes) {

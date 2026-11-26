@@ -102,7 +102,7 @@ export function Topbar() {
       </button>
       <Link to="/home" className="flex items-center gap-2 pr-2">
         <Logo size={24} />
-        <span className="hidden text-[15px] font-bold tracking-tight sm:inline">TaskFlow</span>
+        <span className="hidden text-[15px] font-bold tracking-tight sm:inline">Renwu</span>
       </Link>
 
       <div className="flex flex-1 justify-center">

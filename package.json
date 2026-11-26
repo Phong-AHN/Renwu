@@ -1,17 +1,21 @@
 {
-  "name": "taskflow",
+  "name": "renwu",
   "version": "1.0.0",
   "private": true,
-  "description": "TaskFlow - a full-stack ClickUp-style work management platform",
+  "description": "Renwu - a full-stack ClickUp-style work management platform",
   "workspaces": [
     "server",
     "client"
   ],
   "scripts": {
+    "db:up": "docker compose up -d",
     "setup": "npm install && npm run db:reset -w server",
     "dev": "concurrently -k -n server,client -c magenta,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev:full": "concurrently -k -n server,worker,client -c magenta,yellow,cyan \"npm run dev -w server\" \"npm run dev:worker -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
+    "worker": "npm run worker -w server",
+    "db:migrate": "npm run db:migrate -w server",
     "db:reset": "npm run db:reset -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w client"
   },
