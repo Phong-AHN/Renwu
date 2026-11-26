@@ -108,6 +108,10 @@ function PopoverInner({
             ref,
             onClick: (e: React.MouseEvent) => {
               e.stopPropagation();
+              // Fallback anchor: if the trigger component didn't forward its ref,
+              // anchor to the element that was actually clicked instead of (0, 0).
+              const current = refs.domReference.current;
+              if (!current || !current.isConnected) refs.setReference(e.currentTarget as Element);
               child.props.onClick?.(e);
             },
             'data-open': open ? 'true' : undefined,

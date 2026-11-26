@@ -25,13 +25,22 @@ import { Avatar } from '../ui/Avatar';
 import { PriorityFlag, StatusDot, TagChip } from '../ui/misc';
 import { CreateFieldModal } from '../task/CreateFieldModal';
 
-function ToolbarButton({ icon, children, active, onClick }: { icon: ReactNode; children?: ReactNode; active?: boolean; onClick?: () => void }) {
+/** Toolbar trigger. Forwards ref + props to the <button> so popovers can anchor to it. */
+function ToolbarButton({
+  icon,
+  children,
+  active,
+  className,
+  ...rest
+}: React.ComponentProps<'button'> & { icon: ReactNode; active?: boolean }) {
   return (
     <button
-      onClick={onClick}
+      type="button"
+      {...rest}
       className={cn(
         'flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium whitespace-nowrap transition-colors',
         active ? 'border-primary/40 bg-primary-soft text-primary' : 'border-line text-fg-muted hover:bg-hover hover:text-fg',
+        className,
       )}
     >
       {icon}
