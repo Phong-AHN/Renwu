@@ -103,6 +103,46 @@ router.put('/spaces/:id/statuses', async (req, res) => {
   res.json(saved);
 });
 
+/* Add a single status (Board "+ Add group"). */
+
+const newStatusSchema = z.object({
+  name: z.string().trim().min(1, 'Status name is required').max(40),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Invalid color'),
+  type: z.enum(['open', 'active', 'done', 'closed']).default('active'),
+});
+const TYPE_RANK: Record<string, number> = { open: 0, active: 1, done: 2, closed: 3 };
+
+/** Insert after the last status of the same (or an earlier) group, so "active" lands before done/closed. */
+async function insertStatus(existing: Status[], input: z.infer<typeof newStatusSchema>, owner: { spaceId?: string; listId?: string }) {
+  const name = input.name.toUpperCase();
+  if (existing.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw badRequest(`Status "${name}" already exists`);
+  const sorted = [...existing].sort((a, b) => a.order - b.order);
+  const before = sorted.filter((s) => TYPE_RANK[s.type] <= TYPE_RANK[input.type]).pop();
+  const after = before ? sorted[sorted.indexOf(before) + 1] : sorted[0];
+  const order =
+    before && after ? (before.order + after.order) / 2 : before ? before.order + 1 : after ? after.order - 1 : 0;
+  return prisma.status.create({ data: { name, color: input.color, type: input.type, order, ...owner } });
+}
+
+router.post('/spaces/:id/statuses', async (req, res) => {
+  const ws = await authorize(req.userId, 'space', req.params.id);
+  const input = newStatusSchema.parse(req.body);
+  const existing = await prisma.status.findMany({ where: { spaceId: req.params.id } });
+  const status = await insertStatus(existing, input, { spaceId: req.params.id });
+  refresh(ws, req.socketId);
+  res.json(status);
+});
+
+router.post('/lists/:id/statuses', async (req, res) => {
+  const ws = await authorize(req.userId, 'list', req.params.id);
+  const input = newStatusSchema.parse(req.body);
+  const existing = await prisma.status.findMany({ where: { listId: req.params.id } });
+  if (!existing.length) throw badRequest('This List uses its Space statuses — add the status to the Space instead');
+  const status = await insertStatus(existing, input, { listId: req.params.id });
+  refresh(ws, req.socketId);
+  res.json(status);
+});
+
 /* ----------------------------- Folders ----------------------------- */
 
 router.post('/folders', async (req, res) => {

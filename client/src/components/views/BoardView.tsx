@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -13,18 +13,20 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CheckSquare, ChevronsLeftRight, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { CheckSquare, ChevronsLeftRight, CircleDot, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { taskActions, useWorkspace } from '../../lib/hooks';
+import { api, errorMessage, queryClient } from '../../lib/api';
+import { taskActions, useWorkspace, type WorkspaceData } from '../../lib/hooks';
 import type { Location, Task, ViewConfig } from '../../lib/types';
 import { type Group, type ViewContext, arrangeSubtasks, groupCreateDefaults, groupTasks, sortTasks } from '../../lib/taskView';
-import { cn, customId, isDone, orderBetween } from '../../lib/utils';
+import { PALETTE, cn, customId, isDone, orderBetween } from '../../lib/utils';
 import { useUI } from '../../store/ui';
 import { Avatar } from '../ui/Avatar';
-import { StatusPill, TagChip } from '../ui/misc';
+import { ColorSwatches, StatusPill, TagChip } from '../ui/misc';
 import { MenuItem, Popover } from '../ui/Popover';
 import { AssigneeControl, DateControl, PriorityControl, StatusControl } from '../task/controls';
 import { TaskRowMenu, applyGroupDrop } from './ListView';
+import { StatusEditorModal } from '../layout/StatusEditor';
 
 interface Props {
   loc: Location;
@@ -36,6 +38,23 @@ interface Props {
 }
 
 const sid = (groupKey: string, taskId: string) => `${groupKey}::${taskId}`;
+
+/** The status set that feeds this location: a List's own set, otherwise its Space's. */
+export function statusOwner(wd: WorkspaceData, loc: Location): { type: 'space' | 'list'; id: string; name: string } | null {
+  if (loc.type === 'list') {
+    const l = wd.listMap.get(loc.id);
+    if (!l) return null;
+    return l.statuses.length
+      ? { type: 'list', id: l.id, name: l.name }
+      : { type: 'space', id: l.spaceId, name: wd.spaceMap.get(l.spaceId)?.name ?? 'Space' };
+  }
+  if (loc.type === 'folder') {
+    const f = wd.folderMap.get(loc.id);
+    return f ? { type: 'space', id: f.spaceId, name: wd.spaceMap.get(f.spaceId)?.name ?? 'Space' } : null;
+  }
+  if (loc.type === 'space') return { type: 'space', id: loc.id, name: wd.spaceMap.get(loc.id)?.name ?? 'Space' };
+  return null; // Everything spans several Spaces: no single place to add a status.
+}
 const taskOf = (id: string) => id.split('::')[1];
 
 export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) {
@@ -51,6 +70,9 @@ export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) 
   );
   const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
   const [drag, setDrag] = useState<{ cols: Record<string, string[]>; active: string; origin: string } | null>(null);
+  const [editStatuses, setEditStatuses] = useState(false);
+  const byStatus = config.groupBy === 'status' || config.groupBy === 'none';
+  const owner = byStatus ? statusOwner(wd, loc) : null;
   const collapsed = new Set(config.collapsedGroups ?? []);
 
   const baseCols = useMemo(() => Object.fromEntries(groups.map((g) => [g.key, g.tasks.map((t) => sid(g.key, t.id))])), [groups]);
@@ -136,11 +158,14 @@ export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) 
               taskMap={taskMap}
               loc={loc}
               onCollapse={() => setConfig({ collapsedGroups: [...collapsed, g.key] })}
+              onEditStatuses={owner && g.kind === 'status' ? () => setEditStatuses(true) : undefined}
               showLocation={loc.type !== 'list'}
             />
           ),
         )}
+        {owner && <AddGroupColumn owner={owner} taken={ctx.statuses.map((s) => s.color)} />}
       </div>
+      {editStatuses && owner && <StatusEditorModal target={{ type: owner.type, id: owner.id }} onClose={() => setEditStatuses(false)} />}
       <DragOverlay dropAnimation={{ duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }}>
         {activeTask && (
           <div className="w-[264px] rotate-2">
@@ -158,6 +183,7 @@ function Column({
   taskMap,
   loc,
   onCollapse,
+  onEditStatuses,
   showLocation,
 }: {
   group: Group;
@@ -165,6 +191,7 @@ function Column({
   taskMap: Map<string, Task>;
   loc: Location;
   onCollapse: () => void;
+  onEditStatuses?: () => void;
   showLocation: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${group.key}` });
@@ -195,6 +222,11 @@ function Column({
               <MenuItem icon={<Plus size={14} />} onClick={() => (close(), setAdding(true))}>
                 Add task
               </MenuItem>
+              {onEditStatuses && (
+                <MenuItem icon={<CircleDot size={14} />} onClick={() => (close(), onEditStatuses())}>
+                  Edit statuses
+                </MenuItem>
+              )}
             </div>
           )}
         >
@@ -332,6 +364,90 @@ function AddCard({ group, loc, onDone }: { group: Group; loc: Location; onDone: 
           Save
         </button>
       </div>
+    </div>
+  );
+}
+
+/** ClickUp-style "+ Add group" column: type a name, press Enter, a new status column appears. */
+function AddGroupColumn({ owner, taken }: { owner: { type: 'space' | 'list'; id: string; name: string }; taken: string[] }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(PALETTE[0]);
+  const [saving, setSaving] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  const open = () => {
+    setColor(PALETTE.find((c) => !taken.includes(c)) ?? PALETTE[Math.floor(Math.random() * PALETTE.length)]);
+    setName('');
+    setEditing(true);
+  };
+
+  // Click outside closes the editor when nothing was typed (the color popover is portaled, so ignore it).
+  useEffect(() => {
+    if (!editing) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (box.current?.contains(t) || t.closest('[data-popover]')) return;
+      if (!name.trim()) setEditing(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [editing, name]);
+
+  const submit = async () => {
+    const n = name.trim();
+    if (!n || saving) return;
+    setSaving(true);
+    try {
+      await api.post(`/${owner.type === 'list' ? 'lists' : 'spaces'}/${owner.id}/statuses`, { name: n, color, type: 'active' });
+      await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      toast.success(`Status ${n.toUpperCase()} added to ${owner.name}`);
+      setEditing(false);
+      setName('');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!editing)
+    return (
+      <div className="w-[280px] shrink-0">
+        <button onClick={open} className="flex h-9 items-center gap-2 rounded-lg px-3 text-[13px] text-fg-muted hover:bg-hover hover:text-fg">
+          <Plus size={15} /> Add group
+        </button>
+      </div>
+    );
+  return (
+    <div ref={box} className="w-[280px] shrink-0">
+      <div className="flex h-10 items-center gap-2 rounded-lg border-2 border-fg/70 bg-surface px-2.5 shadow-sm focus-within:border-primary">
+        <Popover
+          render={({ close }) => (
+            <div className="menu w-auto">
+              <ColorSwatches value={color} onChange={(c) => (setColor(c), close())} />
+            </div>
+          )}
+        >
+          <button type="button" title="Status color" className="h-4 w-4 shrink-0 rounded" style={{ background: color }} />
+        </Popover>
+        <input
+          autoFocus
+          value={name}
+          disabled={saving}
+          maxLength={40}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submit();
+            if (e.key === 'Escape') setEditing(false);
+          }}
+          placeholder="Status name"
+          className="h-8 min-w-0 flex-1 bg-transparent text-[13px] font-medium uppercase outline-none placeholder:font-normal placeholder:normal-case placeholder:text-fg-faint"
+        />
+      </div>
+      <p className="mt-1.5 px-1 text-[11px] text-fg-faint">
+        Enter to add · Esc to cancel · adds to <span className="font-medium text-fg-muted">{owner.name}</span> statuses
+      </p>
     </div>
   );
 }
