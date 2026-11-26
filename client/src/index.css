@@ -1,0 +1,254 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --app: #ffffff;
+  --subtle: #f9f9fb;
+  --hover: #f1f1f4;
+  --active: #ebe9fd;
+  --surface: #ffffff;
+  --line: #e8e8ed;
+  --line-strong: #d5d6dd;
+  --fg: #292d34;
+  --fg-muted: #646d7a;
+  --fg-faint: #9da3ae;
+  --primary: #7b68ee;
+  --primary-hover: #6a56e6;
+  --primary-soft: #efedfd;
+  --topbar: #1f1c2c;
+  --danger: #e44c4c;
+  --pop-shadow: 0 10px 30px -6px rgba(20, 18, 40, 0.18), 0 2px 6px rgba(20, 18, 40, 0.08);
+  color-scheme: light;
+}
+
+.dark {
+  --app: #1c1d21;
+  --subtle: #202125;
+  --hover: #2a2b31;
+  --active: #322d55;
+  --surface: #25262b;
+  --line: #33343a;
+  --line-strong: #44454d;
+  --fg: #e3e4e8;
+  --fg-muted: #a2a7b2;
+  --fg-faint: #6e7380;
+  --primary: #7b68ee;
+  --primary-hover: #8f7ef2;
+  --primary-soft: #2c2850;
+  --topbar: #131317;
+  --pop-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-app: var(--app);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-faint: var(--fg-faint);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-topbar: var(--topbar);
+  --color-danger: var(--danger);
+  --shadow-pop: var(--pop-shadow);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-app text-fg antialiased;
+    font-size: 14px;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  button {
+    cursor: pointer;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-primary text-white hover:bg-primary-hover;
+  }
+  .btn-secondary {
+    @apply border border-line bg-surface text-fg hover:bg-hover;
+  }
+  .btn-ghost {
+    @apply text-fg-muted hover:bg-hover hover:text-fg;
+  }
+  .btn-danger {
+    @apply bg-danger text-white hover:opacity-90;
+  }
+  .btn-sm {
+    @apply h-7 px-2.5 text-xs;
+  }
+  .icon-btn {
+    @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg;
+  }
+  .input {
+    @apply h-8 w-full rounded-md border border-line bg-surface px-2.5 text-[13px] text-fg outline-none placeholder:text-fg-faint focus:border-primary focus:ring-2 focus:ring-primary/20;
+  }
+  .menu {
+    @apply min-w-[200px] overflow-y-auto rounded-lg border border-line bg-surface p-1 text-[13px] text-fg shadow-pop;
+  }
+  .menu-item {
+    @apply flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-fg hover:bg-hover;
+  }
+  .menu-item[data-active='true'] {
+    @apply bg-hover;
+  }
+  .menu-label {
+    @apply px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-fg-faint uppercase;
+  }
+  .menu-sep {
+    @apply my-1 h-px bg-line;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-line bg-subtle px-1 font-sans text-[10px] font-medium text-fg-muted;
+  }
+  .chip {
+    @apply inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs font-medium;
+  }
+  .status-pill {
+    @apply inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold tracking-wide whitespace-nowrap text-white uppercase;
+  }
+}
+
+/* ----------------------------- Rich text ----------------------------- */
+.rich {
+  @apply text-[14px] leading-relaxed text-fg outline-none;
+  word-break: break-word;
+}
+.rich > * + * {
+  margin-top: 0.5em;
+}
+.rich h1 {
+  @apply mt-4 text-[26px] leading-tight font-bold;
+}
+.rich h2 {
+  @apply mt-4 text-[20px] leading-snug font-semibold;
+}
+.rich h3 {
+  @apply mt-3 text-[16px] font-semibold;
+}
+.rich ul {
+  @apply list-disc pl-6;
+}
+.rich ol {
+  @apply list-decimal pl-6;
+}
+.rich li > p {
+  margin: 0;
+}
+.rich li + li {
+  margin-top: 0.15em;
+}
+.rich a {
+  @apply text-primary underline underline-offset-2;
+}
+.rich blockquote {
+  @apply border-l-[3px] border-primary/60 pl-3 text-fg-muted italic;
+}
+.rich code {
+  @apply rounded bg-hover px-1 py-0.5 font-mono text-[12.5px] text-[#e44c4c];
+}
+.rich pre {
+  @apply overflow-x-auto rounded-lg bg-[#1f1c2c] p-3 font-mono text-[12.5px] text-[#e3e4e8];
+}
+.rich pre code {
+  @apply bg-transparent p-0 text-inherit;
+}
+.rich hr {
+  @apply my-4 border-line;
+}
+.rich mark {
+  @apply rounded bg-yellow-200 px-0.5 dark:bg-yellow-500/40 dark:text-fg;
+}
+.rich ul[data-type='taskList'] {
+  @apply list-none pl-1;
+}
+.rich ul[data-type='taskList'] li {
+  @apply flex items-start gap-2;
+}
+.rich ul[data-type='taskList'] li > label {
+  @apply mt-[3px] flex-none;
+}
+.rich ul[data-type='taskList'] li > label input {
+  @apply h-4 w-4 cursor-pointer accent-[#7b68ee];
+}
+.rich ul[data-type='taskList'] li > div {
+  @apply flex-1;
+}
+.rich ul[data-type='taskList'] li[data-checked='true'] > div {
+  @apply text-fg-faint line-through;
+}
+.rich .mention {
+  @apply rounded bg-primary-soft px-1 py-px font-medium text-primary;
+}
+.rich p.is-editor-empty:first-child::before,
+.rich .is-empty::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none float-left h-0 text-fg-faint;
+}
+.rich img {
+  @apply max-w-full rounded-lg;
+}
+.rich-compact > * + * {
+  margin-top: 0.25em;
+}
+
+/* ----------------------------- Animations ----------------------------- */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.animate-fade {
+  animation: fade-in 120ms ease-out;
+}
+.animate-pop {
+  animation: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}

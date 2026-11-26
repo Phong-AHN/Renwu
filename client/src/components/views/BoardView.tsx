@@ -1,0 +1,337 @@
+import { useMemo, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { CheckSquare, ChevronsLeftRight, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { taskActions, useWorkspace } from '../../lib/hooks';
+import type { Location, Task, ViewConfig } from '../../lib/types';
+import { type Group, type ViewContext, arrangeSubtasks, groupCreateDefaults, groupTasks, sortTasks } from '../../lib/taskView';
+import { cn, customId, isDone, orderBetween } from '../../lib/utils';
+import { useUI } from '../../store/ui';
+import { Avatar } from '../ui/Avatar';
+import { StatusPill, TagChip } from '../ui/misc';
+import { MenuItem, Popover } from '../ui/Popover';
+import { AssigneeControl, DateControl, PriorityControl, StatusControl } from '../task/controls';
+import { TaskRowMenu, applyGroupDrop } from './ListView';
+
+interface Props {
+  loc: Location;
+  all: Task[];
+  visible: Task[];
+  config: ViewConfig;
+  setConfig: (p: Partial<ViewConfig>) => void;
+  ctx: ViewContext;
+}
+
+const sid = (groupKey: string, taskId: string) => `${groupKey}::${taskId}`;
+const taskOf = (id: string) => id.split('::')[1];
+
+export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) {
+  const wd = useWorkspace()!;
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const cards = useMemo(
+    () => (config.subtasks === 'separate' ? visible : arrangeSubtasks(all, visible, 'collapsed').roots),
+    [all, visible, config.subtasks],
+  );
+  const groups = useMemo(
+    () => groupTasks(sortTasks(cards, config.sort), config.groupBy === 'none' ? 'status' : config.groupBy, ctx, { includeEmpty: false }),
+    [cards, config.sort, config.groupBy, ctx],
+  );
+  const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
+  const [drag, setDrag] = useState<{ cols: Record<string, string[]>; active: string; origin: string } | null>(null);
+  const collapsed = new Set(config.collapsedGroups ?? []);
+
+  const baseCols = useMemo(() => Object.fromEntries(groups.map((g) => [g.key, g.tasks.map((t) => sid(g.key, t.id))])), [groups]);
+  const cols = drag?.cols ?? baseCols;
+  const findCol = (id: string) => (id.startsWith('col:') ? id.slice(4) : Object.keys(cols).find((k) => cols[k].includes(id)));
+
+  const onDragStart = (e: DragStartEvent) => {
+    const id = String(e.active.id);
+    setDrag({ cols: baseCols, active: id, origin: id.split('::')[0] });
+  };
+
+  const onDragOver = ({ active, over }: DragOverEvent) => {
+    if (!over || !drag) return;
+    const a = String(active.id);
+    const o = String(over.id);
+    const from = findCol(a);
+    const to = findCol(o);
+    if (!from || !to || from === to) return;
+    setDrag((d) => {
+      if (!d) return d;
+      const next = { ...d.cols };
+      next[from] = next[from].filter((x) => x !== a);
+      const target = next[to].filter((x) => taskOf(x) !== taskOf(a));
+      const idx = o.startsWith('col:') ? target.length : Math.max(0, target.indexOf(o));
+      const moved = sid(to, taskOf(a));
+      target.splice(idx, 0, moved);
+      next[to] = target;
+      return { ...d, cols: next, active: moved };
+    });
+  };
+
+  const onDragEnd = async ({ over }: DragEndEvent) => {
+    const state = drag;
+    setDrag(null);
+    if (!state || !over) return;
+    const activeId = state.active;
+    const col = findCol(activeId);
+    if (!col) return;
+    const ids = [...state.cols[col]];
+    const o = String(over.id);
+    if (!o.startsWith('col:') && o !== activeId && ids.includes(o)) {
+      // Reorder within the final column.
+      const from = ids.indexOf(activeId);
+      const to = ids.indexOf(o);
+      ids.splice(from, 1);
+      ids.splice(to, 0, activeId);
+    }
+    const task = taskMap.get(taskOf(activeId));
+    const toGroup = groups.find((g) => g.key === col);
+    const fromGroup = groups.find((g) => g.key === state.origin);
+    if (!task || !toGroup) return;
+    const pos = ids.indexOf(activeId);
+    const prev = taskMap.get(taskOf(ids[pos - 1] ?? ''))?.order;
+    const next = taskMap.get(taskOf(ids[pos + 1] ?? ''))?.order;
+    const sameSpot = state.origin === col && baseCols[col].indexOf(activeId) === pos;
+    if (sameSpot) return;
+    const order = config.sort ? undefined : orderBetween(prev, next);
+    await applyGroupDrop(task, fromGroup, toGroup, order, wd.statusesForList);
+  };
+
+  const activeTask = drag ? taskMap.get(taskOf(drag.active)) : null;
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
+      <div className="flex h-full gap-3 overflow-x-auto overflow-y-hidden p-4">
+        {groups.map((g) =>
+          collapsed.has(g.key) ? (
+            <button
+              key={g.key}
+              onClick={() => setConfig({ collapsedGroups: [...collapsed].filter((k) => k !== g.key) })}
+              className="flex w-10 shrink-0 flex-col items-center gap-2 rounded-xl bg-subtle py-3 hover:bg-hover"
+            >
+              <span className="h-2.5 w-2.5 rounded-full" style={{ background: g.color }} />
+              <span className="text-xs font-semibold text-fg-muted [writing-mode:vertical-rl]">
+                {g.label} · {g.tasks.length}
+              </span>
+            </button>
+          ) : (
+            <Column
+              key={g.key}
+              group={g}
+              ids={cols[g.key] ?? []}
+              taskMap={taskMap}
+              loc={loc}
+              onCollapse={() => setConfig({ collapsedGroups: [...collapsed, g.key] })}
+              showLocation={loc.type !== 'list'}
+            />
+          ),
+        )}
+      </div>
+      <DragOverlay dropAnimation={{ duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }}>
+        {activeTask && (
+          <div className="w-[264px] rotate-2">
+            <CardBody task={activeTask} showLocation={false} dragging />
+          </div>
+        )}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+function Column({
+  group,
+  ids,
+  taskMap,
+  loc,
+  onCollapse,
+  showLocation,
+}: {
+  group: Group;
+  ids: string[];
+  taskMap: Map<string, Task>;
+  loc: Location;
+  onCollapse: () => void;
+  showLocation: boolean;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `col:${group.key}` });
+  const [adding, setAdding] = useState(false);
+  return (
+    <div className={cn('flex w-[280px] shrink-0 flex-col rounded-xl bg-subtle transition-colors', isOver && 'bg-primary-soft/50')}>
+      <div className="flex items-center gap-2 px-2.5 pt-2.5 pb-2" style={{ borderTop: `3px solid ${group.color}`, borderRadius: '12px 12px 0 0' }}>
+        {group.kind === 'status' ? (
+          <StatusPill name={group.label} color={group.color} />
+        ) : group.avatar ? (
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold">
+            <Avatar user={group.avatar} size="xs" /> {group.label}
+          </span>
+        ) : (
+          <span className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: group.color }}>
+            {group.label}
+          </span>
+        )}
+        <span className="text-xs font-medium text-fg-faint">{ids.length}</span>
+        <div className="flex-1" />
+        <Popover
+          placement="bottom-end"
+          render={({ close }) => (
+            <div className="menu w-[180px]">
+              <MenuItem icon={<ChevronsLeftRight size={14} />} onClick={() => (close(), onCollapse())}>
+                Collapse group
+              </MenuItem>
+              <MenuItem icon={<Plus size={14} />} onClick={() => (close(), setAdding(true))}>
+                Add task
+              </MenuItem>
+            </div>
+          )}
+        >
+          <button className="icon-btn h-6 w-6">
+            <MoreHorizontal size={14} />
+          </button>
+        </Popover>
+        <button className="icon-btn h-6 w-6" onClick={() => setAdding(true)}>
+          <Plus size={14} />
+        </button>
+      </div>
+      <div ref={setNodeRef} className="min-h-[60px] flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+        {adding && <AddCard group={group} loc={loc} onDone={() => setAdding(false)} />}
+        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+          {ids.map((id) => {
+            const t = taskMap.get(taskOf(id));
+            return t ? <SortableCard key={id} id={id} task={t} showLocation={showLocation} /> : null;
+          })}
+        </SortableContext>
+        {!adding && (
+          <button onClick={() => setAdding(true)} className="flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-[13px] text-fg-faint hover:bg-hover hover:text-fg-muted">
+            <Plus size={14} /> Add Task
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SortableCard({ id, task, showLocation }: { id: string; task: Task; showLocation: boolean }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners} className={cn(isDragging && 'opacity-30')}>
+      <CardBody task={task} showLocation={showLocation} />
+    </div>
+  );
+}
+
+function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: boolean; dragging?: boolean }) {
+  const openTask = useUI((s) => s.openTask);
+  const wd = useWorkspace();
+  const done = isDone(task.status.type);
+  return (
+    <div
+      onClick={() => openTask(task.id)}
+      className={cn(
+        'group relative cursor-pointer rounded-lg border border-line bg-surface p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-shadow hover:border-line-strong hover:shadow-md',
+        dragging && 'shadow-pop',
+      )}
+    >
+      {showLocation && <div className="mb-1 truncate text-[11px] text-fg-faint">{task.list.name}</div>}
+      {task.tags.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap gap-1">
+          {task.tags.map((t) => (
+            <TagChip key={t.id} name={t.name} color={t.color} />
+          ))}
+        </div>
+      )}
+      <div className="flex items-start gap-1.5">
+        <span className="mt-0.5" onPointerDown={(e) => e.stopPropagation()}>
+          <StatusControl task={task} variant="dot" />
+        </span>
+        <span className={cn('line-clamp-3 flex-1 text-[13px] leading-snug font-medium', done && 'text-fg-muted line-through')}>{task.name}</span>
+      </div>
+      <div className="mt-2.5 flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+        <AssigneeControl task={task} size="xs" max={3} />
+        <DateControl task={task} compact className="text-[12px]" />
+        <PriorityControl task={task} />
+        <div className="flex-1" />
+        <span className="flex items-center gap-2 text-[11px] text-fg-faint">
+          {task.subtaskCount > 0 && (
+            <span className="flex items-center gap-0.5">
+              <GitBranch size={11} /> {task.subtaskCount}
+            </span>
+          )}
+          {task.checklistTotal > 0 && (
+            <span className="flex items-center gap-0.5">
+              <CheckSquare size={11} /> {task.checklistDone}/{task.checklistTotal}
+            </span>
+          )}
+          {task.commentCount > 0 && (
+            <span className="flex items-center gap-0.5">
+              <MessageSquare size={11} /> {task.commentCount}
+            </span>
+          )}
+          {task.attachmentCount > 0 && (
+            <span className="flex items-center gap-0.5">
+              <Paperclip size={11} /> {task.attachmentCount}
+            </span>
+          )}
+        </span>
+      </div>
+      <span className="absolute top-1.5 right-1.5 hidden rounded bg-surface font-mono text-[10px] text-fg-faint group-hover:block">
+        {customId(wd?.ws.prefix, task.seq)}
+      </span>
+      <div className="absolute right-1.5 bottom-1.5 hidden group-hover:block has-[[data-open]]:block" onPointerDown={(e) => e.stopPropagation()}>
+        <TaskRowMenu task={task} />
+      </div>
+    </div>
+  );
+}
+
+function AddCard({ group, loc, onDone }: { group: Group; loc: Location; onDone: () => void }) {
+  const wd = useWorkspace()!;
+  const [name, setName] = useState('');
+  const defaults = groupCreateDefaults(group) as Record<string, any>;
+  const listId = defaults.listId ?? (loc.type === 'list' ? loc.id : group.tasks[0]?.listId ?? wd.listsInLocation(loc)[0]?.id);
+  const submit = async () => {
+    if (!name.trim()) return onDone();
+    if (!listId) return toast.error('Create a List first');
+    const t = await taskActions.create({ ...defaults, listId, name: name.trim() });
+    if (t) setName('');
+  };
+  return (
+    <div className="rounded-lg border border-primary/50 bg-surface p-2 shadow-sm">
+      <textarea
+        autoFocus
+        rows={2}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Task name…"
+        className="w-full resize-none bg-transparent text-[13px] outline-none"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            submit();
+          }
+          if (e.key === 'Escape') onDone();
+        }}
+        onBlur={() => !name && onDone()}
+      />
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-fg-faint">in {wd.listMap.get(listId)?.name}</span>
+        <button className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={submit}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}

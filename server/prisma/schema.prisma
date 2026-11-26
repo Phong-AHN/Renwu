@@ -1,0 +1,496 @@
+// TaskFlow data model — mirrors ClickUp's hierarchy:
+// Workspace → Space → (Folder) → List → Task → Subtask
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  color        String   @default("#7B68EE")
+  avatarUrl    String?
+  title        String?
+  theme        String   @default("light")
+  createdAt    DateTime @default(now())
+
+  memberships        WorkspaceMember[]
+  assigned           TaskAssignee[]
+  watching           TaskWatcher[]
+  createdTasks       Task[]            @relation("TaskCreator")
+  comments           Comment[]
+  activities         Activity[]
+  timeEntries        TimeEntry[]
+  notifications      Notification[]    @relation("NotificationUser")
+  actedNotifications Notification[]    @relation("NotificationActor")
+  favorites          Favorite[]
+  docs               Doc[]
+  attachments        Attachment[]
+  goals              Goal[]
+  chatMessages       ChatMessage[]
+  checklistItems     ChecklistItem[]
+  dashboards         Dashboard[]
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  color     String   @default("#7B68EE")
+  prefix    String   @default("TF")
+  taskSeq   Int      @default(0)
+  createdAt DateTime @default(now())
+
+  members       WorkspaceMember[]
+  spaces        Space[]
+  tasks         Task[]
+  tags          Tag[]
+  docs          Doc[]
+  dashboards    Dashboard[]
+  goals         Goal[]
+  views         View[]
+  customFields  CustomField[]
+  notifications Notification[]
+  channels      ChatChannel[]
+  favorites     Favorite[]
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        String   @default("member") // owner | admin | member | guest
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model Space {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  color       String   @default("#7B68EE")
+  icon        String?
+  description String?
+  private     Boolean  @default(false)
+  order       Float    @default(0)
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folders   Folder[]
+  lists     List[]
+  statuses  Status[]
+  docs      Doc[]
+}
+
+model Folder {
+  id        String   @id @default(cuid())
+  spaceId   String
+  name      String
+  color     String?
+  order     Float    @default(0)
+  archived  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  space Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  lists List[]
+}
+
+model List {
+  id          String   @id @default(cuid())
+  spaceId     String
+  folderId    String?
+  name        String
+  color       String?
+  description String?
+  order       Float    @default(0)
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  space    Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  folder   Folder?  @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  tasks    Task[]
+  statuses Status[]
+}
+
+// Statuses belong to a Space; a List may override with its own set (listId set).
+model Status {
+  id      String  @id @default(cuid())
+  name    String
+  color   String
+  type    String  @default("active") // open | active | done | closed
+  order   Float   @default(0)
+  spaceId String?
+  listId  String?
+
+  space Space? @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  list  List?  @relation(fields: [listId], references: [id], onDelete: Cascade)
+  tasks Task[]
+}
+
+model Task {
+  id           String    @id @default(cuid())
+  seq          Int
+  workspaceId  String
+  listId       String
+  parentId     String?
+  name         String
+  description  String    @default("")
+  statusId     String
+  priority     Int? // 1 urgent · 2 high · 3 normal · 4 low
+  startDate    DateTime?
+  dueDate      DateTime?
+  timeEstimate Int? // minutes
+  points       Float?
+  order        Float     @default(0)
+  archived     Boolean   @default(false)
+  creatorId    String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  closedAt     DateTime?
+
+  workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  list          List               @relation(fields: [listId], references: [id], onDelete: Cascade)
+  parent        Task?              @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks      Task[]             @relation("Subtasks")
+  status        Status             @relation(fields: [statusId], references: [id])
+  creator       User               @relation("TaskCreator", fields: [creatorId], references: [id])
+  assignees     TaskAssignee[]
+  watchers      TaskWatcher[]
+  tags          TaskTag[]
+  checklists    Checklist[]
+  comments      Comment[]
+  activities    Activity[]
+  attachments   Attachment[]
+  timeEntries   TimeEntry[]
+  fieldValues   CustomFieldValue[]
+  dependencies  TaskDependency[]   @relation("DepTask")
+  dependents    TaskDependency[]   @relation("DepOn")
+  notifications Notification[]
+
+  @@index([listId])
+  @@index([workspaceId])
+  @@index([parentId])
+}
+
+model TaskAssignee {
+  taskId String
+  userId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+}
+
+model TaskWatcher {
+  taskId String
+  userId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+}
+
+model Tag {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  color       String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks       TaskTag[]
+}
+
+model TaskTag {
+  taskId String
+  tagId  String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, tagId])
+}
+
+model Checklist {
+  id     String          @id @default(cuid())
+  taskId String
+  name   String
+  order  Float           @default(0)
+  task   Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  items  ChecklistItem[]
+}
+
+model ChecklistItem {
+  id          String    @id @default(cuid())
+  checklistId String
+  name        String
+  resolved    Boolean   @default(false)
+  assigneeId  String?
+  order       Float     @default(0)
+  checklist   Checklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  assignee    User?     @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  taskId    String?
+  docId     String?
+  userId    String
+  parentId  String?
+  body      String
+  resolved  Boolean  @default(false)
+  reactions String   @default("{}") // { "👍": ["userId", ...] }
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task    Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  doc     Doc?      @relation(fields: [docId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[] @relation("Replies")
+}
+
+model Activity {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  type      String
+  data      String   @default("{}")
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  name      String
+  url       String
+  size      Int
+  mimeType  String
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TimeEntry {
+  id          String    @id @default(cuid())
+  taskId      String
+  userId      String
+  startedAt   DateTime
+  endedAt     DateTime?
+  duration    Int       @default(0) // seconds; 0 while running
+  description String    @default("")
+  billable    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TaskDependency {
+  id          String   @id @default(cuid())
+  taskId      String // this task is waiting on dependsOn
+  dependsOnId String
+  type        String   @default("waiting_on") // waiting_on | linked
+  createdAt   DateTime @default(now())
+
+  task      Task @relation("DepTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("DepOn", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnId])
+}
+
+model CustomField {
+  id          String   @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  listId      String?
+  name        String
+  type        String // text | number | dropdown | labels | date | checkbox | url | email | currency | rating | progress
+  config      String   @default("{}")
+  order       Float    @default(0)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  values    CustomFieldValue[]
+}
+
+model CustomFieldValue {
+  id      String @id @default(cuid())
+  taskId  String
+  fieldId String
+  value   String // JSON encoded
+
+  task  Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  field CustomField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, fieldId])
+}
+
+model View {
+  id          String   @id @default(cuid())
+  workspaceId String
+  parentType  String // workspace | space | folder | list
+  parentId    String
+  name        String
+  type        String // list | board | calendar | gantt | table | workload
+  config      String   @default("{}")
+  order       Float    @default(0)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([parentType, parentId])
+}
+
+model Doc {
+  id          String   @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  parentId    String?
+  title       String   @default("Untitled")
+  content     String   @default("")
+  icon        String?
+  creatorId   String
+  order       Float    @default(0)
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space?    @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  parent    Doc?      @relation("DocPages", fields: [parentId], references: [id], onDelete: Cascade)
+  pages     Doc[]     @relation("DocPages")
+  creator   User      @relation(fields: [creatorId], references: [id])
+  comments  Comment[]
+}
+
+model Dashboard {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  creatorId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator   User      @relation(fields: [creatorId], references: [id])
+  widgets   Widget[]
+}
+
+model Widget {
+  id          String @id @default(cuid())
+  dashboardId String
+  type        String
+  title       String
+  config      String @default("{}")
+  size        Int    @default(4) // grid columns out of 12
+  order       Float  @default(0)
+
+  dashboard Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+}
+
+model Goal {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  description String    @default("")
+  color       String    @default("#7B68EE")
+  folder      String?
+  dueDate     DateTime?
+  ownerId     String
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner     User         @relation(fields: [ownerId], references: [id])
+  targets   GoalTarget[]
+}
+
+model GoalTarget {
+  id           String  @id @default(cuid())
+  goalId       String
+  name         String
+  type         String // number | currency | boolean | task
+  startValue   Float   @default(0)
+  targetValue  Float   @default(1)
+  currentValue Float   @default(0)
+  unit         String?
+  listId       String? // for "task" targets: progress = done tasks in list
+  order        Float   @default(0)
+
+  goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  actorId     String?
+  taskId      String?
+  type        String
+  text        String
+  read        Boolean  @default(false)
+  later       Boolean  @default(false)
+  cleared     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  user      User      @relation("NotificationUser", fields: [userId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workspaceId])
+}
+
+model Favorite {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  type        String // space | folder | list | doc | dashboard | task | goal
+  entityId    String
+  order       Float    @default(0)
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, entityId])
+}
+
+model ChatChannel {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  description String   @default("")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  channelId String
+  userId    String
+  body      String
+  reactions String   @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

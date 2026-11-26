@@ -1,0 +1,574 @@
+import { useMemo, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { toast } from 'sonner';
+import {
+  AlignLeft,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  GitBranch,
+  GripVertical,
+  Link2,
+  MessageSquare,
+  MoreHorizontal,
+  Paperclip,
+  Pencil,
+  Plus,
+  Trash2,
+  Archive,
+  ExternalLink,
+} from 'lucide-react';
+import { getWorkspaceData, taskActions, useWorkspace } from '../../lib/hooks';
+import type { Location, Task, ViewConfig } from '../../lib/types';
+import { type Group, type ViewContext, arrangeSubtasks, columnLabel, columnWidth, groupCreateDefaults, groupDropPatch, groupTasks, sortTasks } from '../../lib/taskView';
+import { cn, copyToClipboard, isDone, orderBetween } from '../../lib/utils';
+import { useUI } from '../../store/ui';
+import { Checkbox, StatusPill, TagChip } from '../ui/misc';
+import { Avatar } from '../ui/Avatar';
+import { MenuItem, Popover } from '../ui/Popover';
+import { confirmDialog } from '../ui/Modal';
+import { StatusControl, TaskCell } from '../task/controls';
+import { ListPicker } from '../task/pickers';
+import { BulkBar } from './BulkBar';
+
+interface Props {
+  loc: Location;
+  all: Task[];
+  visible: Task[];
+  config: ViewConfig;
+  setConfig: (p: Partial<ViewConfig>) => void;
+  ctx: ViewContext;
+}
+
+export async function applyGroupDrop(task: Task, from: Group | undefined, to: Group, order: number | undefined, wdStatuses: (listId: string) => any[]) {
+  if (from?.key === to.key) {
+    if (order !== undefined) await taskActions.update(task, { order });
+    return;
+  }
+  const patch = groupDropPatch(to, task, wdStatuses);
+  if (!patch) {
+    toast.error(`Can't move here: "${to.label}" isn't available in ${task.list.name}`);
+    return;
+  }
+  const extra = order !== undefined ? { order } : {};
+  if (patch.kind === 'status') {
+    await taskActions.update(task, { statusId: patch.status.id, ...extra }, { statusId: patch.status.id, status: patch.status, ...extra });
+  } else if (patch.kind === 'assignee') {
+    const wd = getWorkspaceData();
+    const user = patch.userId ? wd?.memberMap.get(patch.userId) : null;
+    await taskActions.setAssignees(task, user ? [user] : []);
+    if (order !== undefined) await taskActions.update(task, extra);
+  } else if (patch.kind === 'patch') {
+    await taskActions.update(task, { ...patch.patch, ...extra });
+  } else if (order !== undefined) {
+    await taskActions.update(task, extra);
+  }
+}
+
+export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
+  const wd = useWorkspace()!;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+  const { roots, children } = useMemo(() => arrangeSubtasks(all, visible, config.subtasks), [all, visible, config.subtasks]);
+  const groups = useMemo(() => groupTasks(sortTasks(roots, config.sort), config.groupBy, ctx), [roots, config.sort, config.groupBy, ctx]);
+  const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
+  const shownGroups = groups.filter((g, i) => g.tasks.length || config.showEmptyGroups || (i === 0 && !visible.length));
+  const columns = config.columns;
+  const template = `minmax(340px, 1fr) ${columns.map((c) => `${columnWidth(c, ctx.fields)}px`).join(' ')} 44px`;
+  const minWidth = 380 + columns.reduce((s, c) => s + columnWidth(c, ctx.fields), 0);
+  const collapsed = new Set(config.collapsedGroups ?? []);
+
+  const toggleSelect = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const onDragStart = (e: DragStartEvent) => setActiveId(String(e.active.id).split('::')[1]);
+  const onDragEnd = async (e: DragEndEvent) => {
+    setActiveId(null);
+    const { active, over } = e;
+    if (!over) return;
+    const [fromKey, taskId] = String(active.id).split('::');
+    const overId = String(over.id);
+    const [toKey, overTaskId] = overId.startsWith('group:') ? [overId.slice(6), null] : overId.split('::');
+    const task = taskMap.get(taskId);
+    const from = groups.find((g) => g.key === fromKey);
+    const to = groups.find((g) => g.key === toKey);
+    if (!task || !to) return;
+    let order: number | undefined;
+    if (!config.sort) {
+      const ids = to.tasks.map((t) => t.id);
+      let next: string[];
+      if (fromKey === toKey) {
+        const oldI = ids.indexOf(taskId);
+        const newI = overTaskId ? ids.indexOf(overTaskId) : ids.length - 1;
+        if (oldI === newI) return;
+        next = arrayMove(ids, oldI, newI);
+      } else {
+        next = ids.filter((x) => x !== taskId);
+        const at = overTaskId ? next.indexOf(overTaskId) : next.length;
+        next.splice(at < 0 ? next.length : at, 0, taskId);
+      }
+      const pos = next.indexOf(taskId);
+      order = orderBetween(taskMap.get(next[pos - 1])?.order, taskMap.get(next[pos + 1])?.order);
+    } else if (fromKey === toKey) return;
+    await applyGroupDrop(task, from, to, order, wd.statusesForList);
+  };
+
+  const activeTask = activeId ? taskMap.get(activeId) : null;
+
+  return (
+    <div className="relative h-full min-h-0">
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
+        <div className="h-full overflow-auto px-4 pb-24">
+          <div style={{ minWidth }}>
+            <div
+              className="sticky top-0 z-10 grid h-9 items-center border-b border-line bg-app text-[11px] font-semibold tracking-wide text-fg-faint uppercase"
+              style={{ gridTemplateColumns: template }}
+            >
+              <div className="pl-14">Name</div>
+              {columns.map((c) => (
+                <div key={c} className="truncate px-1">
+                  {columnLabel(c, ctx.fields)}
+                </div>
+              ))}
+              <div />
+            </div>
+            {shownGroups.map((g) => (
+              <GroupSection
+                key={g.key}
+                group={g}
+                loc={loc}
+                collapsed={collapsed.has(g.key)}
+                onToggle={() =>
+                  setConfig({ collapsedGroups: collapsed.has(g.key) ? [...collapsed].filter((k) => k !== g.key) : [...collapsed, g.key] })
+                }
+                template={template}
+                columns={columns}
+                childrenMap={children}
+                mode={config.subtasks}
+                openRows={openRows}
+                toggleRow={(id) =>
+                  setOpenRows((s) => {
+                    const n = new Set(s);
+                    if (n.has(id)) n.delete(id);
+                    else n.add(id);
+                    return n;
+                  })
+                }
+                selected={selected}
+                toggleSelect={toggleSelect}
+                sortable={!config.sort}
+                showGroupHeader={config.groupBy !== 'none'}
+              />
+            ))}
+            {!visible.length && all.length > 0 && (
+              <div className="py-10 text-center text-[13px] text-fg-muted">No tasks match the current filters.</div>
+            )}
+          </div>
+        </div>
+        <DragOverlay dropAnimation={null}>
+          {activeTask && (
+            <div className="flex h-9 items-center gap-2 rounded-md border border-primary/40 bg-surface px-3 text-[13px] shadow-pop">
+              <StatusPill name={activeTask.status.name} color={activeTask.status.color} className="h-5 px-1.5 text-[9px]" />
+              {activeTask.name}
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+      <BulkBar ids={[...selected].filter((id) => taskMap.has(id))} loc={loc} clear={() => setSelected(new Set())} />
+    </div>
+  );
+}
+
+function GroupSection({
+  group,
+  loc,
+  collapsed,
+  onToggle,
+  template,
+  columns,
+  childrenMap,
+  mode,
+  openRows,
+  toggleRow,
+  selected,
+  toggleSelect,
+  sortable,
+  showGroupHeader,
+}: {
+  group: Group;
+  loc: Location;
+  collapsed: boolean;
+  onToggle: () => void;
+  template: string;
+  columns: string[];
+  childrenMap: Map<string, Task[]>;
+  mode: ViewConfig['subtasks'];
+  openRows: Set<string>;
+  toggleRow: (id: string) => void;
+  selected: Set<string>;
+  toggleSelect: (id: string) => void;
+  sortable: boolean;
+  showGroupHeader: boolean;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `group:${group.key}` });
+  const [adding, setAdding] = useState(false);
+  const ids = group.tasks.map((t) => `${group.key}::${t.id}`);
+  return (
+    <div ref={setNodeRef} className={cn('mt-4 rounded-lg', isOver && 'bg-primary-soft/40')}>
+      {showGroupHeader && (
+        <div className="group/h flex h-9 items-center gap-2">
+          <button onClick={onToggle} className="flex h-6 w-6 items-center justify-center rounded text-fg-faint hover:bg-hover">
+            {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+          </button>
+          {group.kind === 'status' ? (
+            <StatusPill name={group.label} color={group.color} />
+          ) : group.avatar ? (
+            <span className="flex items-center gap-2 text-[13px] font-semibold">
+              <Avatar user={group.avatar} size="sm" /> {group.label}
+            </span>
+          ) : (
+            <span className="flex items-center gap-2 rounded-md px-2 py-0.5 text-[12px] font-semibold tracking-wide uppercase" style={{ background: `${group.color}22`, color: group.color }}>
+              {group.label}
+            </span>
+          )}
+          <span className="text-xs font-medium text-fg-faint">{group.tasks.length}</span>
+          <button
+            onClick={() => setAdding(true)}
+            className="flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg-faint opacity-0 group-hover/h:opacity-100 hover:bg-hover hover:text-fg"
+          >
+            <Plus size={13} /> Add Task
+          </button>
+        </div>
+      )}
+      {!collapsed && (
+        <div className="border-t border-line">
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {group.tasks.map((t) => {
+              const kids = childrenMap.get(t.id) ?? [];
+              const open = mode === 'expanded' ? !openRows.has(t.id) : openRows.has(t.id);
+              return (
+                <div key={t.id}>
+                  <TaskRow
+                    task={t}
+                    groupKey={group.key}
+                    template={template}
+                    columns={columns}
+                    depth={0}
+                    sortable={sortable}
+                    childCount={mode === 'separate' ? 0 : kids.length || t.subtaskCount}
+                    open={open}
+                    onToggleOpen={() => toggleRow(t.id)}
+                    selected={selected.has(t.id)}
+                    onSelect={() => toggleSelect(t.id)}
+                  />
+                  {open &&
+                    kids.map((k) => (
+                      <TaskRow
+                        key={k.id}
+                        task={k}
+                        groupKey={group.key}
+                        template={template}
+                        columns={columns}
+                        depth={1}
+                        sortable={false}
+                        childCount={0}
+                        open={false}
+                        onToggleOpen={() => undefined}
+                        selected={selected.has(k.id)}
+                        onSelect={() => toggleSelect(k.id)}
+                      />
+                    ))}
+                </div>
+              );
+            })}
+          </SortableContext>
+          <InlineAdd group={group} loc={loc} open={adding} setOpen={setAdding} template={template} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TaskRow({
+  task,
+  groupKey,
+  template,
+  columns,
+  depth,
+  sortable,
+  childCount,
+  open,
+  onToggleOpen,
+  selected,
+  onSelect,
+}: {
+  task: Task;
+  groupKey: string;
+  template: string;
+  columns: string[];
+  depth: number;
+  sortable: boolean;
+  childCount: number;
+  open: boolean;
+  onToggleOpen: () => void;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const openTask = useUI((s) => s.openTask);
+  const openCreateTask = useUI((s) => s.openCreateTask);
+  const [renaming, setRenaming] = useState(false);
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: `${groupKey}::${task.id}`,
+    disabled: !sortable,
+  });
+  const done = isDone(task.status.type);
+  const showTagsInline = !columns.includes('tags') && task.tags.length > 0;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ gridTemplateColumns: template, transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        'group grid h-9 cursor-pointer items-center border-b border-line text-[13px] transition-colors',
+        selected ? 'bg-primary-soft/60' : 'hover:bg-hover',
+        isDragging && 'opacity-40',
+      )}
+      onClick={() => !renaming && openTask(task.id)}
+    >
+      <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: depth * 28 }}>
+        <span
+          {...attributes}
+          {...listeners}
+          onClick={(e) => e.stopPropagation()}
+          className={cn('flex h-6 w-4 shrink-0 items-center justify-center text-fg-faint opacity-0', sortable && 'cursor-grab group-hover:opacity-100')}
+        >
+          {sortable && <GripVertical size={13} />}
+        </span>
+        <span className={cn('flex w-5 shrink-0 justify-center', !selected && 'opacity-0 group-hover:opacity-100')}>
+          <Checkbox checked={selected} onChange={onSelect} />
+        </span>
+        <span className="flex w-5 shrink-0 justify-center">
+          {childCount > 0 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleOpen();
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded text-fg-faint hover:bg-active hover:text-fg"
+            >
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+          )}
+        </span>
+        <StatusControl task={task} variant="dot" />
+        {renaming ? (
+          <input
+            autoFocus
+            defaultValue={task.name}
+            onClick={(e) => e.stopPropagation()}
+            className="h-7 min-w-0 flex-1 rounded border border-primary bg-surface px-1.5 outline-none"
+            onBlur={(e) => {
+              setRenaming(false);
+              const v = e.target.value.trim();
+              if (v && v !== task.name) taskActions.update(task, { name: v });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              if (e.key === 'Escape') setRenaming(false);
+            }}
+          />
+        ) : (
+          <span className={cn('ml-1 truncate', done && 'text-fg-muted line-through decoration-fg-faint')}>{task.name}</span>
+        )}
+        {!renaming && (
+          <span className="ml-1.5 flex shrink-0 items-center gap-2 text-[11px] text-fg-faint">
+            {childCount > 0 && (
+              <span className="flex items-center gap-0.5" title="Subtasks">
+                <GitBranch size={12} /> {task.subtaskDone}/{task.subtaskCount}
+              </span>
+            )}
+            {task.checklistTotal > 0 && (
+              <span className={cn('flex items-center gap-0.5', task.checklistDone === task.checklistTotal && 'text-[#00B884]')}>
+                <CheckSquare size={12} /> {task.checklistDone}/{task.checklistTotal}
+              </span>
+            )}
+            {task.description && task.description !== '<p></p>' && <AlignLeft size={12} />}
+            {task.commentCount > 0 && (
+              <span className="flex items-center gap-0.5">
+                <MessageSquare size={12} /> {task.commentCount}
+              </span>
+            )}
+            {task.attachmentCount > 0 && (
+              <span className="flex items-center gap-0.5">
+                <Paperclip size={12} /> {task.attachmentCount}
+              </span>
+            )}
+            {showTagsInline && task.tags.slice(0, 3).map((t) => <TagChip key={t.id} name={t.name} color={t.color} />)}
+          </span>
+        )}
+        <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1 opacity-0 group-hover:opacity-100">
+          <button
+            title="Rename"
+            className="icon-btn h-6 w-6"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRenaming(true);
+            }}
+          >
+            <Pencil size={12} />
+          </button>
+          {!task.parentId && (
+            <button
+              title="Add subtask"
+              className="icon-btn h-6 w-6"
+              onClick={(e) => {
+                e.stopPropagation();
+                openCreateTask({ parentId: task.id, listId: task.listId });
+              }}
+            >
+              <Plus size={13} />
+            </button>
+          )}
+        </span>
+      </div>
+      {columns.map((c) => (
+        <div key={c} className="min-w-0 overflow-hidden px-1">
+          <TaskCell task={task} column={c} />
+        </div>
+      ))}
+      <div className="flex justify-center opacity-0 group-hover:opacity-100 has-[[data-open]]:opacity-100">
+        <TaskRowMenu task={task} onRename={() => setRenaming(true)} />
+      </div>
+    </div>
+  );
+}
+
+export function TaskRowMenu({ task, onRename }: { task: Task; onRename?: () => void }) {
+  const openTask = useUI((s) => s.openTask);
+  return (
+    <Popover
+      placement="bottom-end"
+      render={({ close }) => (
+        <div className="menu w-[210px]">
+          <MenuItem icon={<ExternalLink size={14} />} onClick={() => (close(), openTask(task.id))}>
+            Open
+          </MenuItem>
+          {onRename && (
+            <MenuItem icon={<Pencil size={14} />} onClick={() => (close(), onRename())}>
+              Rename
+            </MenuItem>
+          )}
+          <MenuItem icon={<Copy size={14} />} onClick={() => (close(), taskActions.duplicate(task))}>
+            Duplicate
+          </MenuItem>
+          <MenuItem icon={<Link2 size={14} />} onClick={() => (close(), copyToClipboard(`${location.origin}/t/${task.id}`), toast.success('Link copied'))}>
+            Copy link
+          </MenuItem>
+          <Popover placement="left-start" render={({ close: c2 }) => <ListPicker title="Move to" value={task.listId} onChange={(id) => (c2(), close(), taskActions.update(task, { listId: id }))} />}>
+            <button className="menu-item">
+              <ChevronRight size={14} className="text-fg-muted" /> <span className="flex-1">Move to…</span>
+            </button>
+          </Popover>
+          <MenuItem icon={<Archive size={14} />} onClick={() => (close(), taskActions.update(task, { archived: true }), toast.success('Task archived'))}>
+            Archive
+          </MenuItem>
+          <div className="menu-sep" />
+          <MenuItem
+            danger
+            icon={<Trash2 size={14} />}
+            onClick={async () => {
+              close();
+              if (await confirmDialog({ title: 'Delete task?', message: `"${task.name}" will be permanently deleted.`, confirmText: 'Delete', danger: true })) {
+                await taskActions.remove(task);
+                toast.success('Task deleted');
+              }
+            }}
+          >
+            Delete
+          </MenuItem>
+        </div>
+      )}
+    >
+      <button className="icon-btn h-6 w-6" onClick={(e) => e.stopPropagation()}>
+        <MoreHorizontal size={14} />
+      </button>
+    </Popover>
+  );
+}
+
+function InlineAdd({ group, loc, open, setOpen, template }: { group: Group; loc: Location; open: boolean; setOpen: (v: boolean) => void; template: string }) {
+  const wd = useWorkspace()!;
+  const lists = wd.listsInLocation(loc);
+  const defaults = groupCreateDefaults(group) as Record<string, any>;
+  const [name, setName] = useState('');
+  const [listId, setListId] = useState<string>(() => defaults.listId ?? group.tasks[0]?.listId ?? lists[0]?.id);
+  const effectiveList = defaults.listId ?? listId ?? lists[0]?.id;
+  const list = wd.listMap.get(effectiveList);
+
+  const submit = async () => {
+    if (!name.trim()) return;
+    if (!effectiveList) return toast.error('Create a List first');
+    const t = await taskActions.create({ ...defaults, listId: effectiveList, name: name.trim() });
+    if (t) setName('');
+  };
+
+  if (!open)
+    return (
+      <button onClick={() => setOpen(true)} className="flex h-9 w-full items-center gap-2 border-b border-line pl-14 text-[13px] text-fg-faint hover:bg-hover hover:text-fg-muted">
+        <Plus size={14} /> Add Task
+      </button>
+    );
+  return (
+    <div className="grid h-10 items-center border-b border-primary/40 bg-surface" style={{ gridTemplateColumns: template }}>
+      <div className="col-span-full flex items-center gap-2 pr-3 pl-14">
+        <span className="h-3 w-3 rounded-full border-2" style={{ borderColor: group.kind === 'status' ? group.color : '#87909E' }} />
+        <input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Task name — press Enter to save"
+          className="h-8 flex-1 bg-transparent text-[13px] outline-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submit();
+            if (e.key === 'Escape') (setOpen(false), setName(''));
+          }}
+          onBlur={() => !name && setOpen(false)}
+        />
+        {!defaults.listId && lists.length > 1 && (
+          <Popover render={({ close }) => <ListPicker value={effectiveList} onChange={(id) => (setListId(id), close())} />}>
+            <button onMouseDown={(e) => e.preventDefault()} className="btn btn-ghost btn-sm border border-line">
+              {list?.name ?? 'List'} <ChevronDown size={12} />
+            </button>
+          </Popover>
+        )}
+        <button className="btn btn-ghost btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => (setOpen(false), setName(''))}>
+          Cancel
+        </button>
+        <button className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={submit}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}
