@@ -18,7 +18,7 @@ export async function enqueue(name: JobName, data: Record<string, unknown> = {},
   const q = getQueue();
   if (!q) return false;
   try {
-    await q.add(name, data, { removeOnComplete: 200, removeOnFail: 500, ...opts });
+    await q.add(name, data, { attempts: 3, backoff: { type: 'exponential', delay: 10_000 }, removeOnComplete: 200, removeOnFail: 500, ...opts });
     return true;
   } catch (e) {
     console.error('[queue] enqueue failed', name, e);

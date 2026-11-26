@@ -4,14 +4,31 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-const today = new Date();
-today.setHours(0, 0, 0, 0);
-const day = (n: number, hour = 17) => {
-  const d = new Date(today);
-  d.setDate(d.getDate() + n);
-  d.setHours(hour, 0, 0, 0);
-  return d;
-};
+// Demo dates are anchored to a wall-clock timezone, so "due today at 17:00" means the same
+// thing whether the seed runs on a laptop or on a UTC server (Railway).
+const TZ = process.env.SEED_TZ || 'Asia/Ho_Chi_Minh';
+function tzOffsetMs(at: Date) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(at.getTime() / 1000) * 1000;
+}
+const OFFSET = tzOffsetMs(new Date());
+const localNow = new Date(Date.now() + OFFSET); // its UTC fields equal the wall clock in TZ
+/** `n` days from today at hour:minute wall-clock time in TZ. */
+const day = (n: number, hour = 17, minute = 0) =>
+  new Date(Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate() + n, hour, minute) - OFFSET);
 const ago = (hours: number) => new Date(Date.now() - hours * 3600 * 1000);
 
 async function main() {
@@ -443,8 +460,7 @@ async function main() {
   await comment(created['Submit quarterly tax filing'], linh.id, `<p>${mention(minh)} reminder: accountant needs the receipts by tomorrow.</p>`, 3);
 
   /* ----------------------------- Time entries ----------------------------- */
-  const weekStart = new Date(today);
-  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const weekday = (localNow.getUTCDay() + 6) % 7; // Monday = 0, in TZ
   const timeTasks = [
     [created['Realtime sync for task updates'], huy.id],
     [created['Realtime sync for task updates'], david.id],
@@ -457,13 +473,11 @@ async function main() {
     [created['Finalize launch messaging & positioning'], minh.id],
   ];
   for (let d = 0; d < 7; d++) {
-    const date = new Date(weekStart);
-    date.setDate(date.getDate() + d);
-    if (date > today) break;
+    const offset = d - weekday;
+    if (offset > 0) break;
     for (const [taskId, userId] of timeTasks) {
       if (Math.random() < 0.35) continue;
-      const startedAt = new Date(date);
-      startedAt.setHours(9 + Math.floor(Math.random() * 6), Math.floor(Math.random() * 4) * 15);
+      const startedAt = day(offset, 9 + Math.floor(Math.random() * 6), Math.floor(Math.random() * 4) * 15);
       const duration = (30 + Math.floor(Math.random() * 7) * 15) * 60;
       await prisma.timeEntry.create({
         data: { taskId, userId, startedAt, endedAt: new Date(startedAt.getTime() + duration * 1000), duration },

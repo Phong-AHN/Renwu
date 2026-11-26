@@ -16,10 +16,23 @@ if (!hasRedis()) {
 // Socket.IO events emitted from here reach browsers through the web process's Redis adapter.
 setEmitter(new Emitter(createRedis()));
 
+// On a fresh deploy the web service applies migrations; wait for the schema before taking jobs.
+for (let attempt = 1; ; attempt++) {
+  try {
+    await prisma.$queryRaw`SELECT 1 FROM "Task" LIMIT 1`;
+    break;
+  } catch {
+    if (attempt === 1) console.log('[worker] waiting for database migrations…');
+    if (attempt >= 60) throw new Error('Database schema not available after 5 minutes');
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+
 const queue = getQueue()!;
-await queue.upsertJobScheduler('due-reminders', { every: 5 * 60 * 1000 }, { name: 'due-reminders' });
-await queue.upsertJobScheduler('stale-timers', { every: 15 * 60 * 1000 }, { name: 'stale-timers' });
-await queue.upsertJobScheduler('cleanup', { pattern: '0 3 * * *' }, { name: 'cleanup' });
+const retry = { attempts: 3, backoff: { type: 'exponential' as const, delay: 10_000 }, removeOnComplete: 200, removeOnFail: 500 };
+await queue.upsertJobScheduler('due-reminders', { every: 5 * 60 * 1000 }, { name: 'due-reminders', opts: retry });
+await queue.upsertJobScheduler('stale-timers', { every: 15 * 60 * 1000 }, { name: 'stale-timers', opts: retry });
+await queue.upsertJobScheduler('cleanup', { pattern: '0 3 * * *' }, { name: 'cleanup', opts: retry });
 
 const handlers: Record<JobName, () => Promise<unknown>> = {
   'due-reminders': runDueReminders,
@@ -43,7 +56,7 @@ worker.on('failed', (job, err) => console.error(`[worker] ${job?.name} failed:`,
 worker.on('error', (err) => console.error('[worker] error', err.message));
 
 // Run the reminder scan once at boot so a fresh deploy catches up immediately.
-await queue.add('due-reminders', {}, { removeOnComplete: 200, removeOnFail: 500 });
+await queue.add('due-reminders', {}, retry);
 
 // Tiny health endpoint so the platform can probe the worker like any other service.
 let health: http.Server | null = null;

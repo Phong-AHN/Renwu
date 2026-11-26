@@ -19,6 +19,6 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build && chmod +x scripts/start.sh
 
-ENV NODE_ENV=production
+ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=true
 EXPOSE 4000
 CMD ["/app/scripts/start.sh"]
