@@ -20,6 +20,7 @@ import {
   Users,
   Copy,
   Folder,
+  Archive,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
@@ -88,12 +89,12 @@ export default function LocationPage({ type }: { type: LocationType }) {
   const exists = type === 'workspace' || crumbs.length > 0;
   const { name, color } = wd.locationName(loc);
   const { data: views } = useViews(exists ? loc : null);
-  const { data: tasks, isLoading } = useTasks(exists ? loc : null);
   const [search, setSearch] = useState('');
 
   const viewId = params.viewId ?? lastViews[locKey];
   const view = views?.find((v) => v.id === viewId) ?? views?.[0];
   const [config, setConfig] = useViewConfig(view);
+  const { data: tasks, isLoading } = useTasks(exists ? loc : null, { archived: !!config?.showArchived });
 
   useEffect(() => {
     if (view) setLastView(locKey, view.id);
@@ -280,6 +281,14 @@ export default function LocationPage({ type }: { type: LocationType }) {
       {view && config ? (
         <>
           <ViewToolbar loc={loc} viewType={view.type} config={config} setConfig={setConfig} search={search} setSearch={setSearch} />
+          {config.showArchived && (
+            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[#F8AE00]/40 bg-[#F8AE00]/10 px-4 text-[13px] text-[#9a6c00] dark:text-[#f3c969]">
+              <Archive size={14} /> Showing archived tasks — open a task's menu to unarchive it.
+              <button className="ml-auto font-medium underline" onClick={() => setConfig({ showArchived: false })}>
+                Back to active tasks
+              </button>
+            </div>
+          )}
           <div className="min-h-0 flex-1">
             {isLoading ? (
               <PageLoader />

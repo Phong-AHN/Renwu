@@ -59,7 +59,10 @@ router.patch('/spaces/:id', async (req, res) => {
 
 router.delete('/spaces/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'space', req.params.id);
-  await prisma.space.delete({ where: { id: req.params.id } });
+  await prisma.$transaction([
+    prisma.task.deleteMany({ where: { list: { spaceId: req.params.id } } }),
+    prisma.space.delete({ where: { id: req.params.id } }),
+  ]);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });
@@ -130,7 +133,10 @@ router.patch('/folders/:id', async (req, res) => {
 
 router.delete('/folders/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'folder', req.params.id);
-  await prisma.folder.delete({ where: { id: req.params.id } });
+  await prisma.$transaction([
+    prisma.task.deleteMany({ where: { list: { folderId: req.params.id } } }),
+    prisma.folder.delete({ where: { id: req.params.id } }),
+  ]);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });
@@ -200,7 +206,10 @@ router.patch('/lists/:id', async (req, res) => {
 
 router.delete('/lists/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'list', req.params.id);
-  await prisma.list.delete({ where: { id: req.params.id } });
+  await prisma.$transaction([
+    prisma.task.deleteMany({ where: { listId: req.params.id } }),
+    prisma.list.delete({ where: { id: req.params.id } }),
+  ]);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });

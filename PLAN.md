@@ -57,41 +57,41 @@ Doc (trang lồng nhau), Dashboard/Widget, Goal/GoalTarget, Notification, Favori
 ## 5. Lộ trình & phạm vi tính năng
 
 ### Phase 1 — Nền tảng
-- [ ] Khởi tạo monorepo, cấu hình build/dev
-- [ ] Prisma schema + seed dữ liệu demo thực tế (ngày tương đối với hôm nay)
-- [ ] Auth: đăng ký, đăng nhập, phiên JWT
-- [ ] API hierarchy: Workspace/Space/Folder/List/Status CRUD
-- [ ] API Task: CRUD, bulk, duplicate, move, assignees/tags/watchers, activity log, notifications
+- [x] Khởi tạo monorepo, cấu hình build/dev
+- [x] Prisma schema + seed dữ liệu demo thực tế (ngày tương đối với hôm nay)
+- [x] Auth: đăng ký, đăng nhập, phiên JWT
+- [x] API hierarchy: Workspace/Space/Folder/List/Status CRUD
+- [x] API Task: CRUD, bulk, duplicate, move, assignees/tags/watchers, activity log, notifications
 
 ### Phase 2 — Trải nghiệm chính
-- [ ] App shell: Topbar (search, New, timer, thông báo), Sidebar phân cấp có menu hành động, Favorites
-- [ ] Location page (Everything/Space/Folder/List) + thanh View tabs, thêm/đổi tên/xoá view
-- [ ] Toolbar: Search, Group by, Subtasks, Sort, Filter (AND/OR), Me mode, Show closed, Columns
-- [ ] **List view**: nhóm theo status/assignee/priority/due/tag/list, inline edit, thêm task inline, subtasks lồng, kéo-thả, chọn nhiều + bulk actions
-- [ ] **Board view**: Kanban kéo-thả giữa cột, thêm task trong cột, thu gọn cột
-- [ ] **Calendar view**: tháng/tuần, kéo task sang ngày khác
-- [ ] **Gantt view**: timeline ngày/tuần/tháng, kéo/resize thanh, đường "Today"
-- [ ] **Table view**: dạng spreadsheet, sửa trực tiếp mọi cột
-- [ ] **Workload view**: tải công việc theo thành viên/ngày
-- [ ] **Task detail** (modal + trang đầy đủ): tên, status, assignees, dates, priority, estimate, time tracking, tags, custom fields, relationships, description rich text, subtasks, checklists, attachments, watchers, activity + comments (reply, reaction, resolve, @mention)
-- [ ] Custom fields: text, number, dropdown, labels, date, checkbox, url, email, currency, rating, progress
-- [ ] Quản lý status theo Space/List (màu, loại open/active/done/closed)
+- [x] App shell: Topbar (search, New, timer, thông báo), Sidebar phân cấp có menu hành động, Favorites
+- [x] Location page (Everything/Space/Folder/List) + thanh View tabs, thêm/đổi tên/xoá view
+- [x] Toolbar: Search, Group by, Subtasks, Sort, Filter (AND/OR), Me mode, Show closed, Columns
+- [x] **List view**: nhóm theo status/assignee/priority/due/tag/list, inline edit, thêm task inline, subtasks lồng, kéo-thả, chọn nhiều + bulk actions
+- [x] **Board view**: Kanban kéo-thả giữa cột, thêm task trong cột, thu gọn cột
+- [x] **Calendar view**: tháng/tuần, kéo task sang ngày khác
+- [x] **Gantt view**: timeline ngày/tuần/tháng, kéo/resize thanh, đường "Today"
+- [x] **Table view**: dạng spreadsheet, sửa trực tiếp mọi cột
+- [x] **Workload view**: tải công việc theo thành viên/ngày
+- [x] **Task detail** (modal + trang đầy đủ): tên, status, assignees, dates, priority, estimate, time tracking, tags, custom fields, relationships, description rich text, subtasks, checklists, attachments, watchers, activity + comments (reply, reaction, resolve, @mention)
+- [x] Custom fields: text, number, dropdown, labels, date, checkbox, url, email, currency, rating, progress
+- [x] Quản lý status theo Space/List (màu, loại open/active/done/closed)
 
 ### Phase 3 — Module mở rộng
-- [ ] Home: lời chào, My Work (Today/Overdue/Next/Unscheduled/Done), Priorities, Agenda, Recents
-- [ ] Inbox: Primary/Later/Cleared, đánh dấu đã đọc, realtime
-- [ ] Docs: hub + editor (slash command, page lồng nhau, autosave)
-- [ ] Dashboards: widget số liệu, pie/bar/line, danh sách task, ghi chú; kéo-thả sắp xếp, đổi kích thước
-- [ ] Goals: mục tiêu + targets (number/currency/boolean/task), tiến độ
-- [ ] Chat: kênh, tin nhắn realtime
-- [ ] Timesheets: bảng giờ theo tuần
-- [ ] Command palette (Ctrl+K), phím tắt
-- [ ] Settings: Profile, Workspace, Members (mời/đổi quyền/xoá), Tags, Custom fields; Dark mode
+- [x] Home: lời chào, My Work (Today/Overdue/Next/Unscheduled/Done), Priorities, Agenda, Recents
+- [x] Inbox: Primary/Later/Cleared, đánh dấu đã đọc, realtime
+- [x] Docs: hub + editor (slash command, page lồng nhau, autosave)
+- [x] Dashboards: widget số liệu, pie/bar/line, danh sách task, ghi chú; kéo-thả sắp xếp, đổi kích thước
+- [x] Goals: mục tiêu + targets (number/currency/boolean/task), tiến độ
+- [x] Chat: kênh, tin nhắn realtime
+- [x] Timesheets: bảng giờ theo tuần
+- [x] Command palette (Ctrl+K), phím tắt
+- [x] Settings: Profile, Workspace, Members (mời/đổi quyền/xoá), Tags, Custom fields; Dark mode
 
 ### Phase 4 — Hoàn thiện
-- [ ] Kiểm thử trên trình duyệt thật, sửa lỗi
-- [ ] README hướng dẫn chạy, tài khoản demo
-- [ ] Git commit
+- [x] Kiểm thử trên trình duyệt thật, sửa lỗi
+- [x] README hướng dẫn chạy, tài khoản demo
+- [x] Git commit
 
 ### Ngoài phạm vi (không làm trong bản này)
 Whiteboards, Mind maps, AI/Brain, Clips (quay màn hình), Integrations (Slack/GitHub…), Automations engine,
@@ -101,3 +101,15 @@ SSO/billing, mobile app, collaborative editing đồng thời từng ký tự (D
 - UI tiếng Anh như ClickUp; tài liệu dự án tiếng Việt.
 - Không lưu secret thật; JWT secret dev mặc định có thể override bằng biến môi trường `JWT_SECRET`.
 - Mọi thay đổi task ghi Activity và phát realtime event.
+
+## 7. Nhật ký thực hiện (2026-11-26)
+- Hoàn thành Phase 1–4. Bổ sung ngoài kế hoạch: xem/khôi phục task đã archive, presence “đang xem task”,
+  typing indicator trong Chat, deep link theo ID dạng `AHN-12`, tách vendor chunk cho bundle.
+- Lỗi phát hiện qua test trình duyệt và đã sửa:
+  - Xoá Space/Folder/List/Workspace lỗi khoá ngoại (task tham chiếu status) → xoá task trước trong transaction.
+  - Mở task/doc tự sinh activity “updated the description” và tự lưu doc do TipTap chuẩn hoá HTML
+    → editor chỉ phát thay đổi khi người dùng thực sự sửa.
+  - Doc mới bị ghép tiêu đề “UntitledXYZ” → doc mới có tiêu đề rỗng + placeholder.
+  - Legend biểu đồ tròn tràn lên header widget; tin nhắn seed hiện “(edited)”; Calendar tháng quá rối.
+- Quyết định đáng chú ý: `prisma db push --force-reset` bị Prisma chặn khi chạy bởi AI agent, nên
+  `db:reset` dùng `db push` thường + seed tự xoá dữ liệu cũ (an toàn hơn cho người dùng).

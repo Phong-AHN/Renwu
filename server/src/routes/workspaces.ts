@@ -152,7 +152,10 @@ router.patch('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   const m = await requireMember(req.userId, req.params.id);
   if (m.role !== 'owner') throw forbidden('Only the owner can delete the workspace');
-  await prisma.workspace.delete({ where: { id: req.params.id } });
+  await prisma.$transaction([
+    prisma.task.deleteMany({ where: { workspaceId: req.params.id } }),
+    prisma.workspace.delete({ where: { id: req.params.id } }),
+  ]);
   res.json({ ok: true });
 });
 

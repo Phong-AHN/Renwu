@@ -49,7 +49,7 @@ export function verifyToken(token: string): string | null {
 
 export function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.header('authorization') || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string | undefined);
+  const token = header.startsWith('Bearer ') ? header.slice(7) : undefined;
   const userId = token ? verifyToken(token) : null;
   if (!userId) return next(new HttpError(401, 'Not authenticated'));
   req.userId = userId;

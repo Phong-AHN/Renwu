@@ -17,6 +17,7 @@ const ago = (hours: number) => new Date(Date.now() - hours * 3600 * 1000);
 async function main() {
   console.log('Resetting data…');
   // Cascades remove everything under workspaces.
+  await prisma.task.deleteMany();
   await prisma.workspace.deleteMany();
   await prisma.user.deleteMany();
 

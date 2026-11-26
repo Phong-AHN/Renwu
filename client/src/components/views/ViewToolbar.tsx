@@ -14,6 +14,7 @@ import {
   Trash2,
   User as UserIcon,
   X,
+  Archive,
 } from 'lucide-react';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import type { CustomField, FilterRule, Location, ViewConfig, ViewType } from '../../lib/types';
@@ -133,6 +134,9 @@ export function ViewToolbar({
       </ToolbarButton>
       <ToolbarButton icon={config.showClosed ? <Eye size={13} /> : <EyeOff size={13} />} active={config.showClosed} onClick={() => setConfig({ showClosed: !config.showClosed })}>
         Closed
+      </ToolbarButton>
+      <ToolbarButton icon={<Archive size={13} />} active={!!config.showArchived} onClick={() => setConfig({ showArchived: !config.showArchived })}>
+        Archived
       </ToolbarButton>
       <div className="ml-1 hidden items-center -space-x-1 md:flex">
         {wd.members.slice(0, 6).map((m) => (

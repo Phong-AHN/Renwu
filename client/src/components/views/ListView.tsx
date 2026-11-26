@@ -490,8 +490,11 @@ export function TaskRowMenu({ task, onRename }: { task: Task; onRename?: () => v
               <ChevronRight size={14} className="text-fg-muted" /> <span className="flex-1">Move to…</span>
             </button>
           </Popover>
-          <MenuItem icon={<Archive size={14} />} onClick={() => (close(), taskActions.update(task, { archived: true }), toast.success('Task archived'))}>
-            Archive
+          <MenuItem
+            icon={<Archive size={14} />}
+            onClick={() => (close(), taskActions.update(task, { archived: !task.archived }), toast.success(task.archived ? 'Task restored' : 'Task archived'))}
+          >
+            {task.archived ? 'Unarchive' : 'Archive'}
           </MenuItem>
           <div className="menu-sep" />
           <MenuItem

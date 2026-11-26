@@ -271,6 +271,7 @@ export interface ViewConfig {
   ganttZoom?: 'day' | 'week' | 'month';
   collapsedGroups?: string[];
   showEmptyGroups?: boolean;
+  showArchived?: boolean;
 }
 
 export type ViewType = 'list' | 'board' | 'calendar' | 'gantt' | 'table' | 'workload' | 'activity';
