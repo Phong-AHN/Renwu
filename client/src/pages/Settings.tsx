@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders, LayoutTemplate, Shapes } from 'lucide-react';
+import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders, LayoutTemplate, Shapes, ShieldCheck, Webhook } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import { useAuth } from '../store/auth';
@@ -13,12 +13,15 @@ import { ColorSwatches, SpaceIcon, TagChip } from '../components/ui/misc';
 import { Popover } from '../components/ui/Popover';
 import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/ui/Modal';
 import { TaskTypesSettings, TemplatesSettings } from '../components/settings/LibrarySettings';
+import { ApiTokensSettings, AvatarUploader, NotificationSettings, SecuritySettings, WebhooksSettings } from '../components/settings/AccountSettings';
 import { ImportPanel } from '../components/settings/ImportPanel';
 import { CreateFieldModal, FIELD_TYPES } from '../components/task/CreateFieldModal';
 
 const TABS = [
   { id: 'profile', label: 'My profile', icon: <UserIcon size={15} />, group: 'Account' },
   { id: 'preferences', label: 'Preferences', icon: <Sliders size={15} />, group: 'Account' },
+  { id: 'security', label: 'Security', icon: <ShieldCheck size={15} />, group: 'Account' },
+  { id: 'api', label: 'API', icon: <KeyRound size={15} />, group: 'Account' },
   { id: 'workspace', label: 'Workspace', icon: <Building2 size={15} />, group: 'Workspace' },
   { id: 'members', label: 'People', icon: <Users size={15} />, group: 'Workspace' },
   { id: 'tags', label: 'Tags', icon: <TagsIcon size={15} />, group: 'Workspace' },
@@ -26,6 +29,7 @@ const TABS = [
   { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={15} />, group: 'Workspace' },
   { id: 'task-types', label: 'Task types', icon: <Shapes size={15} />, group: 'Workspace' },
   { id: 'import', label: 'Import', icon: <Download size={15} />, group: 'Workspace' },
+  { id: 'webhooks', label: 'Webhooks', icon: <Webhook size={15} />, group: 'Workspace' },
 ];
 
 export default function SettingsPage() {
@@ -33,7 +37,7 @@ export default function SettingsPage() {
   const isGuest = useWorkspace()?.role === 'guest';
   // Guests manage their own account only.
   const groups = isGuest ? ['Account'] : ['Account', 'Workspace'];
-  const tab = isGuest && !['profile', 'preferences'].includes(rawTab) ? 'profile' : rawTab;
+  const tab = isGuest && !['profile', 'preferences', 'security', 'api'].includes(rawTab) ? 'profile' : rawTab;
   return (
     <div className="flex h-full min-h-0">
       <aside className="w-[230px] shrink-0 border-r border-line bg-subtle p-3">
@@ -58,6 +62,9 @@ export default function SettingsPage() {
         <div className="mx-auto max-w-[760px] px-8 py-8">
           {tab === 'profile' && <Profile />}
           {tab === 'preferences' && <Preferences />}
+          {tab === 'security' && <SecuritySettings />}
+          {tab === 'api' && <ApiTokensSettings />}
+          {tab === 'webhooks' && <WebhooksSettings />}
           {tab === 'workspace' && <WorkspaceSettings />}
           {tab === 'members' && <Members />}
           {tab === 'tags' && <Tags />}
@@ -119,9 +126,12 @@ function Profile() {
       <div className="card space-y-5 p-6">
         <div className="flex items-center gap-4">
           <Avatar user={{ name, color, avatarUrl: me.avatarUrl }} size="xl" tooltip={false} />
-          <div>
-            <div className="mb-1.5 text-xs font-medium text-fg-muted">Avatar color</div>
-            <ColorSwatches value={color} onChange={setColor} />
+          <div className="space-y-2">
+            <AvatarUploader />
+            <div>
+              <div className="mb-1.5 text-xs font-medium text-fg-muted">Avatar color</div>
+              <ColorSwatches value={color} onChange={setColor} />
+            </div>
           </div>
         </div>
         <label className="block">
@@ -216,6 +226,7 @@ function Preferences() {
           ))}
         </div>
       </div>
+      <NotificationSettings />
     </>
   );
 }

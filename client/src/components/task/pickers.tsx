@@ -1,11 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, Folder as FolderIcon, ListIcon, Plus, Search, X, Star } from 'lucide-react';
+import { Check, ChevronRight, Folder as FolderIcon, ListIcon, Plus, Search, X, Star, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errorMessage, queryClient } from '../../lib/api';
-import { useWorkspace } from '../../lib/hooks';
+import { useWorkspace, getWorkspaceData } from '../../lib/hooks';
 import type { CustomField, FieldOption, Member, Status, Tag } from '../../lib/types';
 import { PALETTE, PRIORITIES, cn, formatMoney } from '../../lib/utils';
-import { Avatar } from '../ui/Avatar';
+import { Avatar, AvatarGroup } from '../ui/Avatar';
 import { PriorityFlag, StatusDot, TagChip, SpaceIcon } from '../ui/misc';
 import { DatePicker } from '../ui/DatePicker';
 import { format } from 'date-fns';
@@ -257,6 +258,39 @@ export function fieldDisplay(field: CustomField, value: unknown): ReactNode {
           <span className="text-xs text-fg-muted">{Number(value)}%</span>
         </span>
       );
+    case 'people': {
+      const wd = getWorkspaceData();
+      const users = (Array.isArray(value) ? value : []).map((id) => wd?.memberMap.get(String(id))).filter(Boolean) as Member[];
+      return users.length ? <AvatarGroup users={users} size="xs" max={4} /> : null;
+    }
+    case 'phone':
+      return (
+        <a href={`tel:${String(value).replace(/[^\d+]/g, '')}`} className="truncate text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
+          {String(value)}
+        </a>
+      );
+    case 'location':
+      return (
+        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(value))}`} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 truncate hover:underline" onClick={(e) => e.stopPropagation()}>
+          <MapPin size={12} className="shrink-0 text-[#E44C4C]" /> <span className="truncate">{String(value)}</span>
+        </a>
+      );
+    case 'relationship': {
+      const items = (Array.isArray(value) ? value : []) as { id: string; name: string }[];
+      return items.length ? (
+        <span className="flex min-w-0 flex-wrap gap-1">
+          {items.map((t) => (
+            <span key={t.id} className="max-w-[160px] truncate rounded border border-line bg-surface px-1.5 text-[11px]">
+              {t.name}
+            </span>
+          ))}
+        </span>
+      ) : null;
+    }
+    case 'voting': {
+      const n = Array.isArray(value) ? value.length : 0;
+      return n ? <span className="text-xs font-medium">👍 {n}</span> : null;
+    }
     case 'url':
       return (
         <a href={String(value)} target="_blank" rel="noreferrer" className="truncate text-primary hover:underline" onClick={(e) => e.stopPropagation()}>
@@ -339,8 +373,16 @@ export function FieldEditor({ field, value, onChange, close }: { field: CustomFi
       );
     }
     case 'checkbox':
-      // Checkboxes toggle inline (see FieldValue); never opened in a popover.
+    case 'voting':
+    case 'formula':
+      // Toggled inline / computed (see FieldControl); never opened in a popover.
       return null;
+    case 'people': {
+      const wd = getWorkspaceData();
+      return <AssigneeMenu title={field.name} members={wd?.members ?? []} value={Array.isArray(value) ? (value as string[]) : []} onChange={(ids) => onChange(ids.length ? ids : null)} />;
+    }
+    case 'relationship':
+      return <RelationshipEditor value={(Array.isArray(value) ? value : []) as { id: string; name: string }[]} onChange={onChange} />;
     default:
       return (
         <div className="menu w-[240px] p-2">
@@ -379,4 +421,36 @@ export function MenuHeader({ children }: { children: ReactNode }) {
 export function useMembers() {
   const wd = useWorkspace();
   return useMemo(() => wd?.members ?? [], [wd]);
+}
+
+function RelationshipEditor({ value, onChange }: { value: { id: string; name: string }[]; onChange: (v: unknown) => void }) {
+  const wd = useWorkspace();
+  const [q, setQ] = useState('');
+  const { data } = useQuery({
+    queryKey: ['search', wd?.ws.id, q, 'rel'],
+    queryFn: () => api.get<{ tasks: { id: string; name: string; seq: number }[] }>(`/search?workspaceId=${wd!.ws.id}&q=${encodeURIComponent(q)}`),
+    enabled: !!wd && q.trim().length > 0,
+  });
+  return (
+    <div className="menu w-[300px]">
+      {value.map((t) => (
+        <div key={t.id} className="menu-item">
+          <span className="flex-1 truncate">{t.name}</span>
+          <button className="text-fg-faint hover:text-[#E44C4C]" onClick={() => onChange(value.filter((x) => x.id !== t.id).length ? value.filter((x) => x.id !== t.id) : null)}>
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+      {value.length > 0 && <div className="menu-sep" />}
+      <input autoFocus className="input mb-1" placeholder="Search tasks to link…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {(data?.tasks ?? [])
+        .filter((t) => !value.some((v) => v.id === t.id))
+        .map((t) => (
+          <button key={t.id} className="menu-item" onClick={() => onChange([...value, { id: t.id, name: t.name }])}>
+            <span className="flex-1 truncate">{t.name}</span>
+            <span className="font-mono text-[11px] text-fg-faint">#{t.seq}</span>
+          </button>
+        ))}
+    </div>
+  );
 }

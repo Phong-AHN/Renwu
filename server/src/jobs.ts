@@ -92,6 +92,17 @@ export async function runScheduledRecurrence() {
   return { scanned: due.length, created };
 }
 
+/** Personal reminders whose time has come. */
+export async function runReminders() {
+  const due = await prisma.reminder.findMany({ where: { notified: false, done: false, remindAt: { lte: new Date() } }, take: 500 });
+  for (const r of due) {
+    await notifyUsers({ workspaceId: r.workspaceId, actorId: null, taskId: r.taskId, type: 'reminder', text: `Reminder: ${r.text}`, userIds: [r.userId] });
+    await prisma.reminder.update({ where: { id: r.id }, data: { notified: true } });
+    invalidate(r.workspaceId, [['reminders']]);
+  }
+  return { sent: due.length };
+}
+
 /** Housekeeping: drop old cleared/read notifications. */
 export async function cleanup() {
   const now = Date.now();

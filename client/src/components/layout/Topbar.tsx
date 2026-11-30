@@ -1,3 +1,4 @@
+import { NotepadButton, RemindersButton } from './PersonalTools';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -163,6 +164,8 @@ export function Topbar() {
         </button>
       </Popover>
 
+      <RemindersButton />
+      <NotepadButton />
       <Tooltip content="Inbox">
         <button onClick={() => navigate('/inbox')} className="relative flex h-8 w-8 items-center justify-center rounded-md text-white/75 hover:bg-white/10 hover:text-white">
           <Bell size={17} />

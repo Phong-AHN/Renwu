@@ -261,6 +261,7 @@ router.post('/tasks/bulk', async (req, res) => {
 router.delete('/tasks/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'task', req.params.id);
   const t = await prisma.task.findUnique({ where: { id: req.params.id }, select: { parentId: true } });
+  await emitTaskEvent({ type: 'task_deleted', taskId: req.params.id, workspaceId, actorId: req.userId });
   await trashTasks([req.params.id], req.userId, workspaceId);
   broadcastTask(workspaceId, [req.params.id, ...(t?.parentId ? [t.parentId] : [])], req.socketId, true);
   res.json({ ok: true });

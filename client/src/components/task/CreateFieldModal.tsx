@@ -1,22 +1,9 @@
+import { formulaError } from '../../lib/formula';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import {
-  AtSign,
-  Calendar,
-  CheckSquare,
-  ChevronDownSquare,
-  DollarSign,
-  Hash,
-  Link2,
-  Percent,
-  Plus,
-  Star,
-  Tags,
-  Trash2,
-  Type,
-} from 'lucide-react';
+import { AtSign, Calendar, CheckSquare, ChevronDownSquare, DollarSign, Hash, Link2, Percent, Plus, Star, Tags, Trash2, Type, Users, Phone, MapPin, Sigma, Link, ThumbsUp } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
-import { useWorkspace } from '../../lib/hooks';
+import { useWorkspace, getWorkspaceData } from '../../lib/hooks';
 import type { CustomField, FieldOption, FieldType } from '../../lib/types';
 import { PALETTE, cn, uid } from '../../lib/utils';
 import { Modal, ModalHeader } from '../ui/Modal';
@@ -33,6 +20,12 @@ export const FIELD_TYPES: { type: FieldType; label: string; icon: React.ReactNod
   { type: 'progress', label: 'Progress', icon: <Percent size={15} /> },
   { type: 'url', label: 'Website', icon: <Link2 size={15} /> },
   { type: 'email', label: 'Email', icon: <AtSign size={15} /> },
+  { type: 'people', label: 'People', icon: <Users size={15} /> },
+  { type: 'phone', label: 'Phone', icon: <Phone size={15} /> },
+  { type: 'location', label: 'Location', icon: <MapPin size={15} /> },
+  { type: 'formula', label: 'Formula', icon: <Sigma size={15} /> },
+  { type: 'relationship', label: 'Relationship', icon: <Link size={15} /> },
+  { type: 'voting', label: 'Voting', icon: <ThumbsUp size={15} /> },
 ];
 
 export function CreateFieldModal({
@@ -58,6 +51,7 @@ export function CreateFieldModal({
     ],
   );
   const [currency, setCurrency] = useState(field?.config.currency ?? 'USD');
+  const [expression, setExpression] = useState(field?.config.expression ?? '');
   const list = listId ? wd?.listMap.get(listId) : undefined;
   const [scope, setScope] = useState<'list' | 'space' | 'workspace'>(listId ? 'space' : spaceId ? 'space' : 'workspace');
   if (!wd) return null;
@@ -69,6 +63,11 @@ export function CreateFieldModal({
     if (type === 'dropdown' || type === 'labels') config.options = options.filter((o) => o.name.trim());
     if (type === 'currency') config.currency = currency;
     if (type === 'rating') config.max = 5;
+    if (type === 'formula') {
+      const err = formulaError(expression, (getWorkspaceData()?.fields ?? []).map((f) => f.name));
+      if (err) return toast.error(`Formula: ${err}`);
+      config.expression = expression.trim();
+    }
     try {
       let saved: CustomField;
       if (field) saved = await api.patch<CustomField>(`/custom-fields/${field.id}`, { name, config });
@@ -148,6 +147,13 @@ export function CreateFieldModal({
                 <Plus size={13} /> Add option
               </button>
             </div>
+          </div>
+        )}
+        {type === 'formula' && (
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-fg-muted">Formula</label>
+            <input className="input h-9 font-mono" placeholder="{Budget} * 1.1   or   round({points} / 2)" value={expression} onChange={(e) => setExpression(e.target.value)} />
+            <p className="mt-1 text-[11px] text-fg-faint">Use {'{Field name}'}, {'{points}'}, {'{estimate}'} (minutes), {'{tracked}'} (hours) with + − × ÷ ( ) and round, min, max, abs.</p>
           </div>
         )}
         {type === 'currency' && (

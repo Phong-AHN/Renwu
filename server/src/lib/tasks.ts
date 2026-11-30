@@ -205,7 +205,13 @@ export async function notifyUsers(opts: {
   text: string;
   userIds: string[];
 }) {
-  const recipients = [...new Set(opts.userIds)].filter((u) => u && u !== opts.actorId);
+  let recipients = [...new Set(opts.userIds)].filter((u) => u && u !== opts.actorId);
+  if (!recipients.length) return;
+  // Respect each person's notification settings.
+  const prefs = await prisma.user.findMany({ where: { id: { in: recipients } }, select: { id: true, email: true, notifyPrefs: true } });
+  const prefOf = (id: string) => parseJSON<{ muted?: string[]; email?: boolean }>(prefs.find((p) => p.id === id)?.notifyPrefs ?? '{}', {});
+  const typeKey = opts.type === 'comment_mention' ? 'mention' : opts.type;
+  recipients = recipients.filter((u) => !(prefOf(u).muted ?? []).includes(typeKey));
   if (!recipients.length) return;
   const actor = opts.actorId ? await prisma.user.findUnique({ where: { id: opts.actorId }, select: userSelect }) : null;
   for (const userId of recipients) {
@@ -221,6 +227,12 @@ export async function notifyUsers(opts: {
       include: { task: { select: { id: true, name: true, seq: true } } },
     });
     emitToUser(userId, 'notification:new', { ...n, actor });
+    const p = prefOf(userId);
+    const email = prefs.find((x) => x.id === userId)?.email;
+    if (mailer && p.email && email && !email.endsWith('.renwu.local')) {
+      const subject = `${actor?.name ?? 'Renwu'} ${opts.text.slice(0, 80)}${n.task ? ` — ${n.task.name}` : ''}`;
+      void mailer(email, subject, `${actor?.name ?? 'Renwu'} ${opts.text}${n.task ? `\n\nTask: ${n.task.name}` : ''}\n\n${process.env.APP_URL ?? ''}${n.task ? `/t/${n.task.id}` : '/inbox'}`);
+    }
   }
 }
 
@@ -254,14 +266,20 @@ export interface TaskEvent {
   /** How many automation hops led here (chains are capped). */
   depth?: number;
 }
-let eventHandler: ((e: TaskEvent) => Promise<void>) | null = null;
+const eventHandlers: ((e: TaskEvent) => Promise<void>)[] = [];
 export const onTaskEvent = (h: (e: TaskEvent) => Promise<void>) => {
-  eventHandler = h;
+  if (!eventHandlers.includes(h)) eventHandlers.push(h);
 };
 export async function emitTaskEvent(e: TaskEvent) {
-  if (!eventHandler || (e.depth ?? 0) >= 3) return;
-  await eventHandler(e).catch((err) => console.error('[automations]', err));
+  if ((e.depth ?? 0) >= 3) return;
+  for (const h of eventHandlers) await h(e).catch((err) => console.error('[task-event]', err));
 }
+
+/** Optional hook to e-mail notifications (registered by lib/outbound when SMTP is configured). */
+let mailer: ((to: string, subject: string, text: string) => Promise<unknown>) | null = null;
+export const setNotificationMailer = (fn: typeof mailer) => {
+  mailer = fn;
+};
 
 const PRIORITY_NAMES: Record<number, string> = { 1: 'Urgent', 2: 'High', 3: 'Normal', 4: 'Low' };
 export const priorityName = (p: number | null | undefined) => (p ? PRIORITY_NAMES[p] : 'None');

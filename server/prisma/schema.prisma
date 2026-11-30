@@ -24,6 +24,10 @@ model User {
   // Set when an admin invite or an import created this account; cleared on first sign-in.
   // While set, admins of that workspace may issue a temporary password.
   placeholderOf String?
+  notifyPrefs   String    @default("{}") // JSON { muted: string[], email: boolean }
+  totpSecret    String? // encrypted; set while 2FA is being set up or enabled
+  totpEnabled   Boolean   @default(false)
+  recoveryCodes String    @default("[]") // JSON of bcrypt hashes (one-time codes)
 
   memberships        WorkspaceMember[]
   assigned           TaskAssignee[]
@@ -44,6 +48,9 @@ model User {
   importJobs         ImportJob[]
   spaceMemberships   SpaceMember[]
   channelMemberships ChatChannelMember[]
+  reminders          Reminder[]
+  notepads           Notepad[]
+  apiTokens          ApiToken[]
 }
 
 model Workspace {
@@ -72,6 +79,7 @@ model Workspace {
   templates     Template[]
   automations   Automation[]
   forms         Form[]
+  webhooks      Webhook[]
 }
 
 model WorkspaceMember {
@@ -722,4 +730,70 @@ model Form {
   createdAt   DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// Personal reminders ("remind me at…"), optionally about a task.
+model Reminder {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  text        String
+  remindAt    DateTime
+  taskId      String?
+  done        Boolean  @default(false)
+  notified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workspaceId])
+  @@index([notified, remindAt])
+}
+
+/// One private notepad per person per workspace.
+model Notepad {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  content     String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+}
+
+/// Personal API tokens (shown once; only a hash is stored).
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  prefix     String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Outgoing webhooks: task events POSTed to an https URL, signed with HMAC-SHA256.
+model Webhook {
+  id          String    @id @default(cuid())
+  workspaceId String
+  url         String
+  secret      String
+  events      String    @default("[]") // JSON string[]; empty = all
+  active      Boolean   @default(true)
+  lastStatus  Int?
+  lastError   String?
+  lastAt      DateTime?
+  failures    Int       @default(0)
+  creatorId   String
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

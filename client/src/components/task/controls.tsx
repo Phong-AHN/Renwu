@@ -1,3 +1,5 @@
+import { evalFormula } from '../../lib/formula';
+import { useAuth } from '../../store/auth';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { api, errorMessage, queryClient } from '../../lib/api';
@@ -186,6 +188,25 @@ export function FieldControl({ task, field, className }: { task: Task; field: Cu
   if (field.type === 'checkbox') {
     return <Checkbox checked={!!value} onChange={(v) => taskActions.setField(task, field.id, v)} className={className} />;
   }
+  if (field.type === 'formula') {
+    const wd = getWorkspaceData();
+    const v = evalFormula(field, task, wd?.fields ?? []);
+    return <span className={cn('flex h-6 items-center px-1 text-[13px] tabular-nums', v === null && 'text-fg-faint', className)} title={field.config.expression}>{v === null ? '–' : v.toLocaleString()}</span>;
+  }
+  if (field.type === 'voting') {
+    const me = getWorkspaceData() ? currentUserId() : '';
+    const voters: string[] = Array.isArray(value) ? (value as string[]) : [];
+    const mine = voters.includes(me);
+    return (
+      <button
+        className={cn('flex h-6 items-center gap-1 rounded px-1.5 text-[13px]', mine ? 'bg-primary-soft text-primary' : 'hover:bg-hover', className)}
+        onClick={(e) => (e.stopPropagation(), taskActions.setField(task, field.id, mine ? voters.filter((x) => x !== me) : [...voters, me]))}
+        title={mine ? 'Remove your vote' : 'Vote'}
+      >
+        👍 <span className="tabular-nums">{voters.length}</span>
+      </button>
+    );
+  }
   const display = fieldDisplay(field, value);
   return (
     <Popover render={({ close }) => <FieldEditor field={field} value={value} onChange={(v) => taskActions.setField(task, field.id, v)} close={close} />}>
@@ -281,3 +302,5 @@ function AssigneeEstimates({ task }: { task: Task }) {
     </div>
   );
 }
+
+const currentUserId = () => useAuth.getState().user?.id ?? '';

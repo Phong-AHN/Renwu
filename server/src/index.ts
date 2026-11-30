@@ -20,6 +20,8 @@ import automationRoutes from './routes/automations.js';
 import sharingRoutes, { publicRouter } from './routes/sharing.js';
 import formRoutes, { publicForms } from './routes/forms.js';
 import planningRoutes from './routes/planning.js';
+import accountRoutes from './routes/account.js';
+import { registerWebhooks } from './lib/outbound.js';
 import { registerAutomations } from './lib/automations.js';
 import { purgeExpiredTrash } from './lib/trash.js';
 
@@ -46,7 +48,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/public', publicRouter, publicForms);
 app.use('/api/workspaces', requireAuth, workspaceRoutes);
 registerAutomations();
-app.use('/api', requireAuth, libraryRoutes, automationRoutes, sharingRoutes, formRoutes, planningRoutes, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
+registerWebhooks();
+app.use('/api', requireAuth, libraryRoutes, automationRoutes, sharingRoutes, formRoutes, planningRoutes, accountRoutes, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
 
 // Trash items expire after 30 days. Purged here (not in the worker) because files live on this service's volume.
 const purge = () => purgeExpiredTrash().then((n) => n && console.log(`[trash] purged ${n} expired item(s)`)).catch((e) => console.error('[trash] purge failed', e));

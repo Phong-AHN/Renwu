@@ -130,7 +130,7 @@ router.delete('/tags/:id', async (req, res) => {
 
 /* ----------------------------- Custom fields ----------------------------- */
 
-const fieldTypes = ['text', 'number', 'dropdown', 'labels', 'date', 'checkbox', 'url', 'email', 'currency', 'rating', 'progress'] as const;
+const fieldTypes = ['text', 'number', 'dropdown', 'labels', 'date', 'checkbox', 'url', 'email', 'currency', 'rating', 'progress', 'people', 'phone', 'location', 'formula', 'relationship', 'voting'] as const;
 
 router.post('/custom-fields', async (req, res) => {
   const body = z

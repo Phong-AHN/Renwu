@@ -1,3 +1,4 @@
+import { cn } from '../lib/utils';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -16,6 +17,26 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const finish = (res: { token: string; user: User }) => {
+    queryClient.clear();
+    useUI.getState().setWorkspaceId(null);
+    if (res.user.theme) useUI.getState().setTheme(res.user.theme);
+    setAuth(res.token, res.user);
+    navigate('/home');
+  };
+  const verify = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setBusy(true);
+    try {
+      finish(await api.post<{ token: string; user: User }>('/auth/2fa/verify', { ticket, code }));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e?: React.FormEvent, creds?: { email: string; password: string }) => {
     e?.preventDefault();
@@ -23,13 +44,10 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
     try {
       const res =
         mode === 'login' || creds
-          ? await api.post<{ token: string; user: User }>('/auth/login', creds ?? { email, password })
-          : await api.post<{ token: string; user: User }>('/auth/register', { name, email, password, workspaceName });
-      queryClient.clear();
-      useUI.getState().setWorkspaceId(null);
-      if (res.user.theme) useUI.getState().setTheme(res.user.theme);
-      setAuth(res.token, res.user);
-      navigate('/home');
+          ? await api.post<{ token: string; user: User; twoFactor?: boolean; ticket?: string }>('/auth/login', creds ?? { email, password })
+          : await api.post<{ token: string; user: User; twoFactor?: boolean; ticket?: string }>('/auth/register', { name, email, password, workspaceName });
+      if (res.twoFactor && res.ticket) return setTicket(res.ticket);
+      finish(res);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -66,9 +84,24 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
             <Logo size={30} />
             <span className="text-lg font-bold">Renwu</span>
           </div>
-          <h2 className="text-[26px] font-bold tracking-tight">{mode === 'login' ? 'Welcome back!' : 'Create your account'}</h2>
-          <p className="mt-1 text-[14px] text-fg-muted">{mode === 'login' ? 'Log in to continue to your workspace.' : 'Get started for free — no credit card needed.'}</p>
+          {!ticket && <h2 className="text-[26px] font-bold tracking-tight">{mode === 'login' ? 'Welcome back!' : 'Create your account'}</h2>}
+          {!ticket && <p className="mt-1 text-[14px] text-fg-muted">{mode === 'login' ? 'Log in to continue to your workspace.' : 'Get started for free — no credit card needed.'}</p>}
 
+          {ticket ? (
+            <form onSubmit={verify} className="space-y-4">
+              <div>
+                <h2 className="text-[22px] font-bold">Two-factor authentication</h2>
+                <p className="mt-1 text-[13px] text-fg-muted">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+              </div>
+              <input autoFocus className="input h-11 text-center font-mono text-[20px] tracking-[0.4em]" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.trim())} />
+              <button className="btn btn-primary h-10 w-full" disabled={busy || code.length < 6}>
+                Verify
+              </button>
+              <button type="button" className="w-full text-center text-xs text-fg-muted hover:text-fg" onClick={() => (setTicket(null), setCode(''))}>
+                Back to sign in
+              </button>
+            </form>
+          ) : (
           <form onSubmit={submit} className="mt-7 space-y-3.5">
             {mode === 'register' && (
               <Field label="Full name">
@@ -90,8 +123,9 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
               {mode === 'login' ? 'Log in' : 'Create account'} <ArrowRight size={16} />
             </button>
           </form>
+          )}
 
-          {mode === 'login' && (
+          {mode === 'login' && !ticket && (
             <button
               onClick={() => submit(undefined, { email: 'demo@renwu.dev', password: 'password123' })}
               disabled={busy}
@@ -101,7 +135,7 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
             </button>
           )}
 
-          <p className="mt-6 text-center text-[13px] text-fg-muted">
+          <p className={cn('mt-6 text-center text-[13px] text-fg-muted', ticket && 'hidden')}>
             {mode === 'login' ? (
               <>
                 Don&apos;t have an account?{' '}

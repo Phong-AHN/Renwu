@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { prisma, signToken, userSelect, requireAuth, HttpError, badRequest } from '../lib/core.js';
+import { prisma, signToken, sign2faTicket, verify2faTicket, userSelect, requireAuth, HttpError, badRequest } from '../lib/core.js';
+import { checkSecondFactor } from './account.js';
 import { createWorkspaceWithDefaults } from './workspaces.js';
 
 const router = Router();
@@ -38,10 +39,31 @@ router.post('/login', async (req, res) => {
   if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) {
     throw new HttpError(401, 'Incorrect email or password');
   }
+  // With 2FA on, the password alone only earns a short-lived ticket for the code step.
+  if (user.totpEnabled) return res.json({ twoFactor: true, ticket: sign2faTicket(user.id) });
+  res.json(await completeLogin(user.id));
+});
+
+async function completeLogin(userId: string) {
   // First sign-in claims a placeholder account (created by an invite or an import).
-  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), placeholderOf: null } });
-  const { passwordHash: _ph, placeholderOf: _p, lastLoginAt: _l, ...safe } = user;
-  res.json({ token: signToken(user.id), user: safe });
+  await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date(), placeholderOf: null } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { ...userSelect, theme: true, createdAt: true } });
+  return { token: signToken(userId), user };
+}
+
+const attempts = new Map<string, { n: number; at: number }>();
+router.post('/2fa/verify', async (req, res) => {
+  const body = z.object({ ticket: z.string(), code: z.string().min(6).max(20) }).parse(req.body);
+  const userId = verify2faTicket(body.ticket);
+  if (!userId) throw new HttpError(401, 'Your sign-in expired — enter your password again');
+  const a = attempts.get(userId);
+  if (a && a.n >= 8 && Date.now() - a.at < 10 * 60_000) throw new HttpError(429, 'Too many attempts — wait a few minutes');
+  if (!(await checkSecondFactor(userId, body.code))) {
+    attempts.set(userId, { n: (a && Date.now() - a.at < 10 * 60_000 ? a.n : 0) + 1, at: Date.now() });
+    throw new HttpError(401, 'That code is not valid');
+  }
+  attempts.delete(userId);
+  res.json(await completeLogin(userId));
 });
 
 router.get('/me', requireAuth, async (req, res) => {

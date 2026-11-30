@@ -90,7 +90,13 @@ export type FieldType =
   | 'email'
   | 'currency'
   | 'rating'
-  | 'progress';
+  | 'progress'
+  | 'people'
+  | 'phone'
+  | 'location'
+  | 'formula'
+  | 'relationship'
+  | 'voting';
 
 export interface FieldOption {
   id: string;
@@ -104,7 +110,7 @@ export interface CustomField {
   type: FieldType;
   spaceId: string | null;
   listId: string | null;
-  config: { options?: FieldOption[]; currency?: string; max?: number; precision?: number; listIds?: string[] };
+  config: { options?: FieldOption[]; currency?: string; max?: number; precision?: number; listIds?: string[]; expression?: string };
   order: number;
 }
 

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
 import type { NextFunction, Request, Response } from 'express';
@@ -38,6 +39,19 @@ export function signToken(userId: string) {
   return jwt.sign({ sub: userId }, JWT_SECRET, { expiresIn: '30d' });
 }
 
+/** Short-lived proof that the password was right, exchanged for a session after the 2FA code. */
+export function sign2faTicket(userId: string) {
+  return jwt.sign({ sub: userId, purpose: '2fa' }, `${JWT_SECRET}:2fa-ticket`, { expiresIn: '10m' });
+}
+export function verify2faTicket(ticket: string): string | null {
+  try {
+    const p = jwt.verify(ticket, `${JWT_SECRET}:2fa-ticket`) as { sub?: string; purpose?: string };
+    return p.purpose === '2fa' ? (p.sub ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyToken(token: string): string | null {
   try {
     const payload = jwt.verify(token, JWT_SECRET) as { sub?: string };
@@ -47,10 +61,24 @@ export function verifyToken(token: string): string | null {
   }
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction) {
+const tokenSeen = new Map<string, number>();
+
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : undefined;
-  const userId = token ? verifyToken(token) : null;
+  let userId = token && !token.startsWith('rw_') ? verifyToken(token) : null;
+  if (token?.startsWith('rw_')) {
+    // Personal API token (Settings → API).
+    const hash = createHash('sha256').update(token).digest('hex');
+    const row = await prisma.apiToken.findUnique({ where: { tokenHash: hash }, select: { id: true, userId: true } }).catch(() => null);
+    if (row) {
+      userId = row.userId;
+      if (Date.now() - (tokenSeen.get(row.id) ?? 0) > 60_000) {
+        tokenSeen.set(row.id, Date.now());
+        void prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
+      }
+    }
+  }
   if (!userId) return next(new HttpError(401, 'Not authenticated'));
   req.userId = userId;
   req.socketId = req.header('x-socket-id') || undefined;

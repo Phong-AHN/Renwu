@@ -28,7 +28,9 @@
     "jsonwebtoken": "^9.0.2",
     "marked": "^15.0.12",
     "multer": "^2.0.1",
+    "nodemailer": "^10.6.2",
     "prisma": "6.19.3",
+    "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
     "tsx": "^4.19.4",
     "zod": "^3.25.0"
@@ -39,6 +41,8 @@
     "@types/jsonwebtoken": "^9.0.9",
     "@types/multer": "^1.4.12",
     "@types/node": "^22.15.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
     "typescript": "^5.8.3"
   }
 }
