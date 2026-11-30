@@ -69,6 +69,7 @@ model Workspace {
   taskTypes     TaskType[]
   trash         TrashItem[]
   templates     Template[]
+  automations   Automation[]
 }
 
 model WorkspaceMember {
@@ -618,4 +619,42 @@ model Template {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, type])
+}
+
+/// "When <trigger> [if <conditions>] then <actions>" rules scoped to a Workspace, Space, Folder or List.
+model Automation {
+  id          String    @id @default(cuid())
+  workspaceId String
+  scopeType   String // workspace | space | folder | list
+  scopeId     String
+  name        String
+  enabled     Boolean   @default(true)
+  trigger     String // JSON { type, ...params }
+  conditions  String    @default("[]") // JSON [{ type, ...params }]
+  actions     String // JSON [{ type, ...params }]
+  runs        Int       @default(0)
+  lastRunAt   DateTime?
+  lastError   String?
+  creatorId   String
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  history   AutomationRun[]
+
+  @@index([workspaceId])
+}
+
+model AutomationRun {
+  id           String   @id @default(cuid())
+  automationId String
+  taskId       String?
+  key          String? // dedupe key for time-based triggers (e.g. the due date that fired)
+  ok           Boolean  @default(true)
+  message      String   @default("")
+  createdAt    DateTime @default(now())
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@index([automationId, createdAt])
+  @@index([automationId, taskId, key])
 }

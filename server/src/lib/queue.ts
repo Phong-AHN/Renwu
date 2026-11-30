@@ -3,7 +3,7 @@ import { createRedis, hasRedis } from './redis.js';
 
 export const QUEUE_NAME = 'renwu-jobs';
 
-export type JobName = 'due-reminders' | 'stale-timers' | 'cleanup' | 'recurring';
+export type JobName = 'due-reminders' | 'stale-timers' | 'cleanup' | 'recurring' | 'automation-due';
 
 let queue: Queue | null = null;
 

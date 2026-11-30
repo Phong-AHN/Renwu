@@ -26,6 +26,7 @@ function activityText(a: Activity) {
       if (d.duplicatedFrom) return <>duplicated this task from <b>{d.duplicatedFrom}</b></>;
       if (d.recurringFrom) return <>created the next occurrence of <b>{d.recurringFrom}</b></>;
       if (d.fromTemplate) return 'created this task from a template';
+      if (d.automation) return <>created this task (automation <b>{d.automation}</b>)</>;
       return 'created this task';
     case 'recurrence':
       return d.rule ? <>set this task to repeat: <b>{d.rule}</b></> : 'stopped this task from repeating';
@@ -33,6 +34,13 @@ function activityText(a: Activity) {
       return d.newTask ? 'completed this occurrence — the next one was created' : <>completed this occurrence — it reopened{d.due ? <> for <b>{new Date(d.due).toLocaleDateString()}</b></> : null}</>;
     case 'recurrence_ended':
       return 'completed the last occurrence of this repeating task';
+    case 'automation':
+      return (
+        <>
+          ran automation <b>{d.name}</b>
+          {Array.isArray(d.did) && d.did.length ? <span className="text-fg-muted"> ({d.did.join(', ')})</span> : null}
+        </>
+      );
     case 'merged':
       return <>merged <b>{(d.names ?? []).join(', ')}</b> into this task</>;
     case 'status':

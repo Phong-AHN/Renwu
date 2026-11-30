@@ -1,27 +1,8 @@
+import { AutomationsModal } from '../components/library/Automations';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import {
-  Activity,
-  BarChart3,
-  CalendarDays,
-  ChevronDown,
-  ChevronRight,
-  GanttChart,
-  Kanban,
-  Layers,
-  List as ListIcon,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Star,
-  Table2,
-  Trash2,
-  Users,
-  Copy,
-  Folder,
-  Archive,
-} from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useTasks, useViews, useWorkspace } from '../lib/hooks';
@@ -90,6 +71,7 @@ export default function LocationPage({ type }: { type: LocationType }) {
   const { name, color } = wd.locationName(loc);
   const { data: views } = useViews(exists ? loc : null);
   const [search, setSearch] = useState('');
+  const [automating, setAutomating] = useState(false);
 
   const viewId = params.viewId ?? lastViews[locKey];
   const view = views?.find((v) => v.id === viewId) ?? views?.[0];
@@ -212,6 +194,12 @@ export default function LocationPage({ type }: { type: LocationType }) {
         <span className="hidden items-center gap-1 text-xs text-fg-faint md:flex">
           <Users size={13} /> {wd.members.length}
         </span>
+        {wd.role !== 'guest' && (
+          <button className="btn btn-ghost btn-sm" onClick={() => setAutomating(true)} title="Automations">
+            <Zap size={14} className="text-[#F8AE00]" /> Automate
+          </button>
+        )}
+        {automating && <AutomationsModal loc={loc} onClose={() => setAutomating(false)} />}
         <button className="btn btn-primary btn-sm" onClick={() => openCreateTask({ listId: listForNew })}>
           <Plus size={14} /> Add Task
         </button>

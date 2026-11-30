@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, forbidden, htmlToText } from '../lib/core.js';
 import { authorize, requireMember, listScope, visibleSpaceIds, docScope } from '../lib/access.js';
 import { invalidate, emitToWorkspace } from '../lib/realtime.js';
-import { broadcastTask, notifyUsers, taskAudience, addWatchers, mentionIds } from '../lib/tasks.js';
+import { broadcastTask, notifyUsers, taskAudience, addWatchers, mentionIds, emitTaskEvent } from '../lib/tasks.js';
 
 /** Comments, notifications, search and chat. */
 const router = Router();
@@ -48,6 +48,7 @@ router.post('/tasks/:id/comments', async (req, res) => {
     text: `commented: "${preview}"`,
     userIds: audience.filter((u) => !mentioned.includes(u)),
   });
+  await emitTaskEvent({ type: 'comment_added', taskId: req.params.id, workspaceId, actorId: req.userId, data: { commentId: comment.id } });
   broadcastTask(workspaceId, [req.params.id], req.socketId);
   res.json({ ...comment, reactions: {} });
 });

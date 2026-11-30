@@ -241,6 +241,26 @@ export async function addWatchers(taskId: string, userIds: string[]) {
   }
 }
 
+/* ----------------------------- Task events (automations) ----------------------------- */
+
+export interface TaskEvent {
+  type: string;
+  taskId: string;
+  workspaceId: string;
+  actorId: string;
+  data?: Record<string, unknown>;
+  /** How many automation hops led here (chains are capped). */
+  depth?: number;
+}
+let eventHandler: ((e: TaskEvent) => Promise<void>) | null = null;
+export const onTaskEvent = (h: (e: TaskEvent) => Promise<void>) => {
+  eventHandler = h;
+};
+export async function emitTaskEvent(e: TaskEvent) {
+  if (!eventHandler || (e.depth ?? 0) >= 3) return;
+  await eventHandler(e).catch((err) => console.error('[automations]', err));
+}
+
 const PRIORITY_NAMES: Record<number, string> = { 1: 'Urgent', 2: 'High', 3: 'Normal', 4: 'Low' };
 export const priorityName = (p: number | null | undefined) => (p ? PRIORITY_NAMES[p] : 'None');
 
@@ -268,7 +288,7 @@ export interface TaskPatch {
  * Apply a patch to a task: validates, writes, logs activity and notifies.
  * Does NOT broadcast — callers batch the invalidation.
  */
-export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: string) {
+export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: string, ctx: { depth?: number } = {}) {
   const task = await prisma.task.findUnique({
     where: { id: taskId },
     include: { status: true, list: { select: { id: true, name: true } } },
@@ -430,6 +450,14 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
       await notifyUsers({ workspaceId: task.workspaceId, actorId: userId, taskId, type: n.type, text: n.text, userIds: audience });
     }
   }
+  // Let automations react (after everything above is saved).
+  const ev = (type: string, d: Record<string, unknown>) => emitTaskEvent({ type, taskId, workspaceId: task.workspaceId, actorId: userId, data: d, depth: ctx.depth ?? 0 });
+  if (data.statusId && data.statusId !== task.statusId && !recurredTo) {
+    const s = await prisma.status.findUnique({ where: { id: data.statusId as string } });
+    if (s) await ev('status_changed', { from: task.status.name, to: s.name, toType: s.type });
+  }
+  if ('priority' in data) await ev('priority_changed', { to: data.priority ?? null });
+  if (data.listId && data.listId !== task.listId) await ev('task_moved', { from: task.listId, to: data.listId });
   return { workspaceId: task.workspaceId, changed: Object.keys(data), recurredTo };
 }
 

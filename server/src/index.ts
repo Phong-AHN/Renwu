@@ -16,6 +16,8 @@ import collabRoutes from './routes/collab.js';
 import contentRoutes from './routes/content.js';
 import importRoutes, { failInterruptedImports } from './routes/imports.js';
 import libraryRoutes from './routes/library.js';
+import automationRoutes from './routes/automations.js';
+import { registerAutomations } from './lib/automations.js';
 import { purgeExpiredTrash } from './lib/trash.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -38,7 +40,8 @@ app.get('/api/health', async (_req, res) => {
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', requireAuth, workspaceRoutes);
-app.use('/api', requireAuth, libraryRoutes, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
+registerAutomations();
+app.use('/api', requireAuth, libraryRoutes, automationRoutes, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
 
 // Trash items expire after 30 days. Purged here (not in the worker) because files live on this service's volume.
 const purge = () => purgeExpiredTrash().then((n) => n && console.log(`[trash] purged ${n} expired item(s)`)).catch((e) => console.error('[trash] purge failed', e));

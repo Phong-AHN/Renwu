@@ -21,6 +21,7 @@ import {
   addWatchers,
   nextSeq,
   isDoneType,
+  emitTaskEvent,
   type TaskPatch,
 } from '../lib/tasks.js';
 
@@ -154,6 +155,7 @@ async function createTask(body: z.infer<typeof createSchema>, userId: string) {
   if (body.assigneeIds?.length) {
     await notifyUsers({ workspaceId, actorId: userId, taskId: task.id, type: 'assigned', text: 'assigned this task to you', userIds: body.assigneeIds });
   }
+  await emitTaskEvent({ type: 'task_created', taskId: task.id, workspaceId, actorId: userId });
   return { task, workspaceId };
 }
 
@@ -337,6 +339,7 @@ async function setAssignees(taskId: string, userIds: string[], actorId: string, 
   for (const u of added) await logActivity(taskId, actorId, 'assignee_add', { userId: u, name: name(u) });
   for (const u of removed) await logActivity(taskId, actorId, 'assignee_remove', { userId: u, name: name(u) });
   await notifyUsers({ workspaceId, actorId, taskId, type: 'assigned', text: 'assigned this task to you', userIds: added });
+  for (const u of added) await emitTaskEvent({ type: 'assignee_added', taskId, workspaceId, actorId, data: { userId: u } });
 }
 
 async function setTags(taskId: string, tagIds: string[], actorId: string) {
@@ -348,6 +351,8 @@ async function setTags(taskId: string, tagIds: string[], actorId: string) {
   for (const t of added) await prisma.taskTag.create({ data: { taskId, tagId: t } });
   for (const t of added) await logActivity(taskId, actorId, 'tag_add', { name: tags.find((x) => x.id === t)?.name });
   for (const t of removed) await logActivity(taskId, actorId, 'tag_remove', { name: tags.find((x) => x.id === t)?.name });
+  const ws = tags[0]?.workspaceId;
+  if (ws) for (const t of added) await emitTaskEvent({ type: 'tag_added', taskId, workspaceId: ws, actorId, data: { tagId: t } });
 }
 
 router.put('/tasks/:id/assignees', async (req, res) => {
@@ -393,6 +398,7 @@ router.put('/tasks/:id/fields/:fieldId', async (req, res) => {
     });
   }
   await logActivity(req.params.id, req.userId, 'field', { name: field.name, cleared: empty });
+  await emitTaskEvent({ type: 'field_changed', taskId: req.params.id, workspaceId, actorId: req.userId, data: { fieldId: field.id, value: empty ? null : value } });
   broadcastTask(workspaceId, [req.params.id], req.socketId);
   res.json(await loadTask(req.params.id));
 });
