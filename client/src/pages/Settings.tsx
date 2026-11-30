@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders } from 'lucide-react';
+import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import { useAuth } from '../store/auth';
@@ -11,7 +11,8 @@ import { PALETTE, cn } from '../lib/utils';
 import { Avatar } from '../components/ui/Avatar';
 import { ColorSwatches, SpaceIcon, TagChip } from '../components/ui/misc';
 import { Popover } from '../components/ui/Popover';
-import { confirmDialog, promptDialog } from '../components/ui/Modal';
+import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/ui/Modal';
+import { ImportPanel } from '../components/settings/ImportPanel';
 import { CreateFieldModal, FIELD_TYPES } from '../components/task/CreateFieldModal';
 
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   { id: 'members', label: 'People', icon: <Users size={15} />, group: 'Workspace' },
   { id: 'tags', label: 'Tags', icon: <TagsIcon size={15} />, group: 'Workspace' },
   { id: 'fields', label: 'Custom Fields', icon: <Settings2 size={15} />, group: 'Workspace' },
+  { id: 'import', label: 'Import', icon: <Download size={15} />, group: 'Workspace' },
 ];
 
 export default function SettingsPage() {
@@ -53,6 +55,12 @@ export default function SettingsPage() {
           {tab === 'members' && <Members />}
           {tab === 'tags' && <Tags />}
           {tab === 'fields' && <Fields />}
+          {tab === 'import' && (
+            <>
+              <Header title="Import" description="Bring your existing work into Renwu." />
+              <ImportPanel />
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -272,14 +280,23 @@ function Members() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('member');
   const [q, setQ] = useState('');
+  const [issued, setIssued] = useState<{ email: string; password: string } | null>(null);
   const isAdmin = wd.role === 'owner' || wd.role === 'admin';
+  const issueTempPassword = async (userId: string) => {
+    try {
+      setIssued(await api.post<{ email: string; password: string }>(`/workspaces/${wd.ws.id}/members/${userId}/temp-password`));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   const invite = async () => {
     if (!email.trim()) return;
     try {
       const res = await api.post<{ user: User; tempPassword?: string }>(`/workspaces/${wd.ws.id}/members`, { email, role });
       queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
       setEmail('');
-      toast.success(`${res.user.name} added`, { description: res.tempPassword ? `New account created — temporary password: ${res.tempPassword}` : undefined, duration: 10000 });
+      toast.success(`${res.user.name} added`);
+      if (res.tempPassword) setIssued({ email: res.user.email, password: res.tempPassword });
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -315,14 +332,20 @@ function Members() {
           <div key={m.id} className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
             <Avatar user={m} size="lg" tooltip={false} />
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-semibold">
+              <div className="flex items-center gap-2 text-[13px] font-semibold">
                 {m.name} {m.id === me.id && <span className="font-normal text-fg-faint">(you)</span>}
+                {m.pending && <span className="rounded bg-[#F8AE00]/15 px-1.5 py-px text-[10px] font-semibold text-[#9a6c00] dark:text-[#f3c969]">Never signed in</span>}
               </div>
               <div className="truncate text-xs text-fg-muted">
                 {m.email}
                 {m.title && ` · ${m.title}`}
               </div>
             </div>
+            {isAdmin && m.pending && (
+              <button className="btn btn-ghost btn-sm" onClick={() => issueTempPassword(m.id)} title="Create a temporary password they can sign in with">
+                <KeyRound size={13} /> Temporary password
+              </button>
+            )}
             {m.role === 'owner' || !isAdmin || m.id === me.id ? (
               <span className="rounded-md bg-hover px-2 py-1 text-xs font-medium capitalize text-fg-muted">{m.role}</span>
             ) : (
@@ -359,6 +382,7 @@ function Members() {
           </div>
         ))}
       </div>
+      {issued && <TempPasswordDialog {...issued} onClose={() => setIssued(null)} />}
     </>
   );
 }
@@ -464,5 +488,30 @@ function Fields() {
       </div>
       {modal && <CreateFieldModal field={modal.field} onClose={() => setModal(null)} />}
     </>
+  );
+}
+
+/** Shows a freshly issued temporary password once; it is not stored anywhere readable. */
+function TempPasswordDialog({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard?.writeText(`Renwu sign-in\nEmail: ${email}\nTemporary password: ${password}`);
+    setCopied(true);
+  };
+  return (
+    <Modal open onClose={onClose} width={440} align="center">
+      <ModalHeader title="Temporary password" onClose={onClose} />
+      <div className="space-y-3 p-5 text-[13px]">
+        <p className="text-fg-muted">Share these details privately. The password is shown only now — issue a new one if it gets lost.</p>
+        <div className="space-y-2 rounded-lg border border-line bg-subtle p-3 font-mono text-[13px]">
+          <div><span className="text-fg-faint">Email </span>{email}</div>
+          <div><span className="text-fg-faint">Password </span><b>{password}</b></div>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button className="btn btn-secondary" onClick={copy}>{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy"}</button>
+          <button className="btn btn-primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </Modal>
   );
 }

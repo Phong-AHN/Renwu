@@ -136,3 +136,18 @@ export async function authorize(userId: string, kind: EntityKind, id: string, op
   if (opts.admin && !['owner', 'admin'].includes(m.role)) throw forbidden('Admin permission required');
   return workspaceId;
 }
+
+/**
+ * True when `requesterId` is owner/admin of every workspace `targetUserId` belongs to
+ * (ignoring `exceptWorkspaceId`). Guards actions that could hand over an account, such as
+ * issuing a temporary password for a never-used placeholder.
+ */
+export async function administersAllWorkspacesOf(requesterId: string, targetUserId: string, exceptWorkspaceId?: string) {
+  const memberships = await prisma.workspaceMember.findMany({ where: { userId: targetUserId }, select: { workspaceId: true } });
+  for (const { workspaceId } of memberships) {
+    if (workspaceId === exceptWorkspaceId) continue;
+    const mine = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: requesterId } } });
+    if (!mine || !['owner', 'admin'].includes(mine.role)) return false;
+  }
+  return true;
+}

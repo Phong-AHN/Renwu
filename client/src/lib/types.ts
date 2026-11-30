@@ -11,6 +11,8 @@ export interface User {
 export type Role = 'owner' | 'admin' | 'member' | 'guest';
 export interface Member extends User {
   role: Role;
+  /** Created by an invite/import in this workspace and never signed in. */
+  pending?: boolean;
 }
 
 export interface Workspace {

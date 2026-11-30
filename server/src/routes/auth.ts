@@ -38,7 +38,9 @@ router.post('/login', async (req, res) => {
   if (!user || !(await bcrypt.compare(body.password, user.passwordHash))) {
     throw new HttpError(401, 'Incorrect email or password');
   }
-  const { passwordHash: _ph, ...safe } = user;
+  // First sign-in claims a placeholder account (created by an invite or an import).
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), placeholderOf: null } });
+  const { passwordHash: _ph, placeholderOf: _p, lastLoginAt: _l, ...safe } = user;
   res.json({ token: signToken(user.id), user: safe });
 });
 

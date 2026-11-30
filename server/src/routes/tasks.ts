@@ -3,7 +3,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
+import { UPLOAD_DIR } from '../lib/uploads.js';
 import type { Prisma } from '@prisma/client';
 import { prisma, badRequest, notFound, userSelect, toDate, forbidden } from '../lib/core.js';
 import { authorize, requireMember } from '../lib/access.js';
@@ -25,12 +25,7 @@ import {
 
 const router = Router();
 
-export const UPLOAD_DIR = process.env.UPLOAD_DIR
-  ? path.resolve(process.env.UPLOAD_DIR)
-  : process.env.RAILWAY_VOLUME_MOUNT_PATH
-    ? path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'uploads')
-    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+export { UPLOAD_DIR };
 const upload = multer({
   storage: multer.diskStorage({
     destination: UPLOAD_DIR,

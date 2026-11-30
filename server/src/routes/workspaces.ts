@@ -2,8 +2,9 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, forbidden } from '../lib/core.js';
-import { authorize, requireMember } from '../lib/access.js';
+import { administersAllWorkspacesOf, authorize, requireMember } from '../lib/access.js';
 import { invalidate, joinUserToWorkspace } from '../lib/realtime.js';
+import { generateTempPassword } from '../lib/secrets.js';
 
 const router = Router();
 
@@ -78,7 +79,7 @@ router.get('/:id/bootstrap', async (req, res) => {
     prisma.workspace.findUnique({ where: { id: workspaceId } }),
     prisma.workspaceMember.findMany({
       where: { workspaceId },
-      include: { user: { select: userSelect } },
+      include: { user: { select: { ...userSelect, placeholderOf: true } } },
       orderBy: { createdAt: 'asc' },
     }),
     prisma.space.findMany({
@@ -127,7 +128,7 @@ router.get('/:id/bootstrap', async (req, res) => {
   res.json({
     workspace,
     role: me.role,
-    members: members.map((m) => ({ ...m.user, role: m.role })),
+    members: members.map(({ user: { placeholderOf, ...u }, role }) => ({ ...u, role, pending: placeholderOf === workspaceId })),
     spaces: spaces.map((s) => ({
       ...s,
       folders: s.folders.map((f) => ({ ...f, lists: f.lists.map(withCount) })),
@@ -172,13 +173,14 @@ router.post('/:id/members', async (req, res) => {
   let user = await prisma.user.findUnique({ where: { email: body.email } });
   let tempPassword: string | undefined;
   if (!user) {
-    tempPassword = 'password123';
+    tempPassword = generateTempPassword();
     user = await prisma.user.create({
       data: {
         email: body.email,
         name: body.name || body.email.split('@')[0],
         passwordHash: await bcrypt.hash(tempPassword, 10),
         color: ['#FF5C93', '#0AB4FF', '#00B884', '#FFA12F', '#9B59B6'][Math.floor(Math.random() * 5)],
+        placeholderOf: workspaceId,
       },
     });
   }
@@ -190,6 +192,24 @@ router.post('/:id/members', async (req, res) => {
   joinUserToWorkspace(user.id, workspaceId);
   invalidate(workspaceId, [['bootstrap', workspaceId]]);
   res.json({ user: { id: user.id, name: user.name, email: user.email, color: user.color }, tempPassword });
+});
+
+/**
+ * Issue a temporary password for a member who has never signed in and whose account was created
+ * by this workspace (invite or import). Real accounts can never be taken over this way.
+ */
+router.post('/:id/members/:userId/temp-password', async (req, res) => {
+  const workspaceId = req.params.id;
+  await authorize(req.userId, 'workspace', workspaceId, { admin: true });
+  await requireMember(req.params.userId, workspaceId);
+  const user = await prisma.user.findUnique({ where: { id: req.params.userId } });
+  if (!user || user.placeholderOf !== workspaceId || user.lastLoginAt)
+    throw forbidden('Only accounts that were created in this workspace and have never signed in can get a temporary password');
+  if (!(await administersAllWorkspacesOf(req.userId, user.id)))
+    throw forbidden('This person also belongs to a workspace you do not administer, so they must sign in themselves');
+  const password = generateTempPassword();
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(password, 10) } });
+  res.json({ email: user.email, password });
 });
 
 router.patch('/:id/members/:userId', async (req, res) => {

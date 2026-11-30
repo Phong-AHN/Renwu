@@ -77,6 +77,13 @@ function activityText(a: Activity) {
       return 'archived this task';
     case 'unarchived':
       return 'unarchived this task';
+    case 'imported':
+      return (
+        <>
+          imported this task from <b>{d.source ?? 'another app'}</b>
+          {d.customId ? ` (${d.customId})` : ''}
+        </>
+      );
     default:
       return a.type.replace(/_/g, ' ');
   }

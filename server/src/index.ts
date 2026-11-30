@@ -14,6 +14,7 @@ import hierarchyRoutes from './routes/hierarchy.js';
 import taskRoutes, { UPLOAD_DIR } from './routes/tasks.js';
 import collabRoutes from './routes/collab.js';
 import contentRoutes from './routes/content.js';
+import importRoutes, { failInterruptedImports } from './routes/imports.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 4000;
@@ -35,7 +36,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/workspaces', requireAuth, workspaceRoutes);
-app.use('/api', requireAuth, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes);
+app.use('/api', requireAuth, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found')));
 
 // Serve the built client (production) from the same origin.
@@ -62,6 +63,8 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });
 });
+
+await failInterruptedImports().catch((e) => console.error('[import] cleanup failed', e));
 
 const server = http.createServer(app);
 initRealtime(server);

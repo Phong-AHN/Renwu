@@ -20,6 +20,10 @@ model User {
   title        String?
   theme        String   @default("light")
   createdAt    DateTime @default(now())
+  lastLoginAt  DateTime?
+  // Set when an admin invite or an import created this account; cleared on first sign-in.
+  // While set, admins of that workspace may issue a temporary password.
+  placeholderOf String?
 
   memberships        WorkspaceMember[]
   assigned           TaskAssignee[]
@@ -37,6 +41,7 @@ model User {
   chatMessages       ChatMessage[]
   checklistItems     ChecklistItem[]
   dashboards         Dashboard[]
+  importJobs         ImportJob[]
 }
 
 model Workspace {
@@ -46,6 +51,7 @@ model Workspace {
   prefix    String   @default("RW")
   taskSeq   Int      @default(0)
   createdAt DateTime @default(now())
+  importedFrom String? // e.g. "clickup:2375486"
 
   members       WorkspaceMember[]
   spaces        Space[]
@@ -496,4 +502,28 @@ model ChatMessage {
 
   channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ImportJob {
+  id           String    @id @default(cuid())
+  userId       String
+  source       String // clickup
+  externalId   String // source workspace id
+  externalName String
+  workspaceId  String? // Renwu workspace created by this import
+  status       String    @default("pending") // pending | running | completed | failed | cancelled
+  phase        String    @default("")
+  progress     Float     @default(0)
+  stats        String    @default("{}")
+  log          String    @default("[]")
+  options      String    @default("{}")
+  error        String?
+  tokenEnc     String? // encrypted source token, wiped when the job ends
+  createdAt    DateTime  @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
