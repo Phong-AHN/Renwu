@@ -461,6 +461,7 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
   const [, tick] = useState(0);
   const [manual, setManual] = useState('');
   const [note, setNote] = useState('');
+  const [tags, setTags] = useState('');
   useEffect(() => {
     if (!isRunning) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -485,9 +486,10 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
     const minutes = parseDuration(manual);
     if (!minutes) return toast.error('Enter a duration like 1h 30m');
     try {
-      await api.post(`/tasks/${task.id}/time`, { duration: minutes * 60, description: note });
+      await api.post(`/tasks/${task.id}/time`, { duration: minutes * 60, description: note, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
       setManual('');
       setNote('');
+      setTags('');
       refresh();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -515,6 +517,7 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
                 </button>
               </div>
               <input className="input mt-2" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+              <input className="input mt-2" placeholder="Tags, comma separated (optional)" value={tags} onChange={(e) => setTags(e.target.value)} />
             </div>
             <div className="max-h-[260px] overflow-y-auto p-1">
               <div className="menu-label">Time entries</div>
@@ -527,6 +530,22 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
                       {format(new Date(e.startedAt), 'MMM d, h:mm a')}
                       {e.description && ` · ${e.description}`}
                     </div>
+                    {(() => {
+                      try {
+                        const tg: string[] = JSON.parse(e.tags ?? '[]');
+                        return tg.length ? (
+                          <div className="mt-0.5 flex flex-wrap gap-1">
+                            {tg.map((t) => (
+                              <span key={t} className="rounded bg-hover px-1 text-[10px] text-fg-muted">
+                                #{t}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null;
+                      } catch {
+                        return null;
+                      }
+                    })()}
                   </div>
                   {e.userId === me.id && (
                     <button className="icon-btn h-6 w-6 opacity-0 group-hover:opacity-100" onClick={() => api.del(`/time/${e.id}`).then(refresh)}>

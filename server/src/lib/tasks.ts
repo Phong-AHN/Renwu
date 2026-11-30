@@ -56,6 +56,7 @@ export function serializeTask(t: TaskWithInclude) {
     closedAt: t.closedAt,
     list: t.list,
     assignees: t.assignees.map((a) => a.user),
+    assigneeEstimates: Object.fromEntries(t.assignees.filter((a) => a.estimate !== null).map((a) => [a.userId, a.estimate])),
     tags: t.tags.map((x) => x.tag),
     fields: Object.fromEntries(t.fieldValues.map((v) => [v.fieldId, parseJSON(v.value, null)])),
     subtaskCount: t.subtasks.length,

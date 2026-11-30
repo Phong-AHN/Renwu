@@ -129,6 +129,7 @@ model Folder {
   color      String?
   order      Float    @default(0)
   archived   Boolean  @default(false)
+  sprint     Boolean  @default(false) // a Sprint folder: its Lists are time-boxed sprints
   externalId String? // id in the system this row was imported from (e.g. ClickUp)
   createdAt  DateTime @default(now())
 
@@ -137,15 +138,17 @@ model Folder {
 }
 
 model List {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   spaceId     String
   folderId    String?
   name        String
   color       String?
   description String?
-  order       Float    @default(0)
-  archived    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  order       Float     @default(0)
+  archived    Boolean   @default(false)
+  sprintStart DateTime?
+  sprintEnd   DateTime?
+  createdAt   DateTime  @default(now())
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   space    Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -228,10 +231,11 @@ model Task {
 }
 
 model TaskAssignee {
-  taskId String
-  userId String
-  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId   String
+  userId   String
+  estimate Int? // minutes, when estimates are split per assignee
+  task     Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([taskId, userId])
 }
@@ -341,6 +345,7 @@ model TimeEntry {
   duration    Int       @default(0) // seconds; 0 while running
   description String    @default("")
   billable    Boolean   @default(false)
+  tags        String    @default("[]") // JSON string[]
   createdAt   DateTime  @default(now())
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 

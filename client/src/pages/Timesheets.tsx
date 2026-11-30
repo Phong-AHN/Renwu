@@ -12,6 +12,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { EmptyState, PageLoader, StatusDot } from '../components/ui/misc';
 import { Popover } from '../components/ui/Popover';
 import { TaskSearchMenu } from '../components/task/TaskSections';
+import { TimeReport } from '../components/time/TimeReport';
 
 function AddTime({ taskId, day, close }: { taskId: string; day: Date; close: () => void }) {
   const [v, setV] = useState('');
@@ -46,6 +47,7 @@ export default function TimesheetsPage() {
   const openTask = useUI((s) => s.openTask);
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
   const [who, setWho] = useState<string>(me.id);
+  const [mode, setMode] = useState<'sheet' | 'report'>('sheet');
   const [extraTasks, setExtraTasks] = useState<{ id: string; name: string; status: { color: string } }[]>([]);
   const days = eachDayOfInterval({ start: week, end: addDays(week, 6) });
   const { data, isLoading } = useQuery({
@@ -75,6 +77,13 @@ export default function TimesheetsPage() {
       <div className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
         <Clock size={18} className="text-fg-muted" />
         <h1 className="text-[16px] font-semibold">Timesheets</h1>
+        <div className="ml-2 flex rounded-lg bg-hover p-0.5">
+          {(['sheet', 'report'] as const).map((m) => (
+            <button key={m} onClick={() => setMode(m)} className={cn('rounded-md px-2.5 py-1 text-xs font-medium capitalize', mode === m ? 'bg-surface shadow-sm' : 'text-fg-muted')}>
+              {m === 'sheet' ? 'Timesheet' : 'Report'}
+            </button>
+          ))}
+        </div>
         <div className="ml-3 flex items-center gap-1">
           <button className="icon-btn" onClick={() => setWeek(addWeeks(week, -1))}>
             <ChevronLeft size={16} />
@@ -103,6 +112,10 @@ export default function TimesheetsPage() {
         </select>
         <span className="rounded-md bg-primary-soft px-2.5 py-1 text-[13px] font-semibold text-primary">Total {formatDuration(total)}</span>
       </div>
+      {mode === 'report' ? (
+        <TimeReport />
+      ) : (
+      <>
       <div className="min-h-0 flex-1 overflow-auto p-5">
         {isLoading ? (
           <PageLoader />
@@ -186,6 +199,8 @@ export default function TimesheetsPage() {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

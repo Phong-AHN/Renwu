@@ -32,6 +32,7 @@ import {
   Lock,
   Share2,
   LayoutTemplate,
+  Zap,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useWorkspace, useWorkspaces } from '../../lib/hooks';
@@ -484,6 +485,19 @@ function SpaceNode({
                   <MenuItem icon={<FolderIcon size={15} />} onClick={() => (close(), onCreate('folder'))}>
                     Folder
                   </MenuItem>
+                  <MenuItem
+                    icon={<Zap size={15} />}
+                    onClick={async () => {
+                      close();
+                      let listId = '';
+                      await mutate(async () => {
+                        listId = (await api.post<{ list: { id: string } }>('/sprint-folders', { spaceId: space.id, name: 'Sprints', days: 14 })).list.id;
+                      }, 'Sprint folder created');
+                      if (listId) navigate(`/l/${listId}`);
+                    }}
+                  >
+                    Sprint folder
+                  </MenuItem>
                   <Popover placement="right-start" render={() => <TemplateMenu type="list" target={{ spaceId: space.id }} />}>
                     <button className="menu-item">
                       <LayoutTemplate size={15} className="text-fg-muted" /> <span className="flex-1">List from template</span> <ChevronRight size={13} className="text-fg-faint" />
@@ -572,6 +586,9 @@ function FolderNode({
                   <MenuItem icon={<LayoutTemplate size={15} />} onClick={() => (close(), saveAsTemplate('folder', folder.id, folder.name))}>
                     Save as template
                   </MenuItem>
+                  <MenuItem icon={<Zap size={15} />} onClick={() => (close(), mutate(() => api.post(`/folders/${folder.id}/sprints`, {}), 'Next sprint created'))}>
+                    {folder.sprint ? 'New sprint' : 'Turn into Sprint folder'}
+                  </MenuItem>
                   <Popover placement="right-start" render={() => <TemplateMenu type="list" target={{ spaceId: folder.spaceId, folderId: folder.id }} />}>
                     <button className="menu-item">
                       <LayoutTemplate size={15} className="text-fg-muted" /> <span className="flex-1">List from template</span> <ChevronRight size={13} className="text-fg-faint" />
@@ -612,7 +629,13 @@ function ListNode({ list, depth, onStatuses }: { list: List; depth: number; onSt
   return (
     <TreeLink
       to={`/l/${list.id}`}
-      icon={<span className="h-2 w-2 rounded-full" style={{ background: list.color || 'var(--fg-faint)' }} />}
+      icon={
+        list.sprintStart ? (
+          <Zap size={12} className={cn(list.sprintEnd && new Date(list.sprintEnd) < new Date() ? 'text-fg-faint' : 'text-[#F8AE00]')} />
+        ) : (
+          <span className="h-2 w-2 rounded-full" style={{ background: list.color || 'var(--fg-faint)' }} />
+        )
+      }
       label={list.name}
       depth={depth}
       count={list.taskCount}

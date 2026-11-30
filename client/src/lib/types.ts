@@ -44,6 +44,8 @@ export interface List {
   order: number;
   statuses: Status[];
   taskCount: number;
+  sprintStart?: string | null;
+  sprintEnd?: string | null;
 }
 
 export interface Folder {
@@ -52,6 +54,7 @@ export interface Folder {
   color: string | null;
   spaceId: string;
   order: number;
+  sprint?: boolean;
   lists: List[];
 }
 
@@ -180,6 +183,7 @@ export interface Task {
   dueDateTime?: boolean;
   startDateTime?: boolean;
   recurrence?: Recurrence | null;
+  assigneeEstimates?: Record<string, number>;
   typeId?: string | null;
   timeEstimate: number | null;
   points: number | null;
@@ -262,6 +266,8 @@ export interface TimeEntry {
   duration: number;
   description: string;
   billable: boolean;
+  /** JSON-encoded string[] */
+  tags?: string;
   task?: { id: string; name: string; seq: number; listId: string; status: Status };
 }
 

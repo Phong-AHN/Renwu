@@ -600,6 +600,7 @@ router.post('/tasks/:id/time', async (req, res) => {
       startedAt: z.string().optional(),
       description: z.string().default(''),
       billable: z.boolean().default(false),
+      tags: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
     })
     .parse(req.body);
   const startedAt = body.startedAt ? new Date(body.startedAt) : new Date(Date.now() - body.duration * 1000);
@@ -612,6 +613,7 @@ router.post('/tasks/:id/time', async (req, res) => {
       duration: body.duration,
       description: body.description,
       billable: body.billable,
+      tags: JSON.stringify([...new Set(body.tags.map((t) => t.toLowerCase()))]),
     },
     include: timeInclude,
   });
@@ -623,11 +625,12 @@ router.post('/tasks/:id/time', async (req, res) => {
 router.patch('/time/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'timeEntry', req.params.id);
   const body = z
-    .object({ duration: z.number().int().min(1).optional(), description: z.string().optional(), billable: z.boolean().optional() })
+    .object({ duration: z.number().int().min(1).optional(), description: z.string().optional(), billable: z.boolean().optional(), tags: z.array(z.string().trim().min(1).max(40)).max(10).optional() })
     .parse(req.body);
   const e = await prisma.timeEntry.findUniqueOrThrow({ where: { id: req.params.id } });
   if (e.userId !== req.userId) throw forbidden('You can only edit your own time entries');
-  const data: Prisma.TimeEntryUpdateInput = { ...body };
+  const { tags, ...rest } = body;
+  const data: Prisma.TimeEntryUpdateInput = { ...rest, ...(tags ? { tags: JSON.stringify([...new Set(tags.map((t) => t.toLowerCase()))]) } : {}) };
   if (body.duration) data.endedAt = new Date(e.startedAt.getTime() + body.duration * 1000);
   const updated = await prisma.timeEntry.update({ where: { id: e.id }, data, include: timeInclude });
   broadcastTask(workspaceId, [e.taskId], req.socketId);

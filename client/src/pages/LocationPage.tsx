@@ -1,14 +1,17 @@
+import { downloadCsv } from '../lib/csv';
+import { format } from 'date-fns';
 import { AutomationsModal } from '../components/library/Automations';
+import { CsvImportModal } from '../components/views/CsvImport';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe } from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe, Download, Upload } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useTasks, useViews, useWorkspace } from '../lib/hooks';
-import type { Location, LocationType, View, ViewConfig, ViewType } from '../lib/types';
+import type { Location, LocationType, View, ViewConfig, ViewType, Task } from '../lib/types';
 import { filterTasks, type ViewContext } from '../lib/taskView';
-import { cn } from '../lib/utils';
+import { cn, isDone, customId } from '../lib/utils';
 import { useUI } from '../store/ui';
 import { MenuItem, Popover } from '../components/ui/Popover';
 import { EmptyState, PageLoader, SpaceIcon } from '../components/ui/misc';
@@ -80,6 +83,8 @@ export default function LocationPage({ type }: { type: LocationType }) {
   const { data: views } = useViews(exists ? loc : null);
   const [search, setSearch] = useState('');
   const [automating, setAutomating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const visibleRef = useRef<Task[]>([]);
 
   const viewId = params.viewId ?? lastViews[locKey];
   const view = views?.find((v) => v.id === viewId) ?? views?.[0];
@@ -107,7 +112,37 @@ export default function LocationPage({ type }: { type: LocationType }) {
     [wd, loc, me.id, search],
   );
   const all = useMemo(() => tasks ?? [], [tasks]);
+  /** Export the tasks of the current view (filters applied) with its columns. */
+  const exportCsv = () => {
+    const rows = visibleRef.current;
+    const fieldsHere = wd.fieldsForLocation(loc);
+    const header = ['ID', 'Name', 'Status', 'Priority', 'Assignees', 'Start date', 'Due date', 'Tags', 'List', 'Time estimate (min)', 'Time tracked (h)', 'Sprint points', 'Parent', 'Created', ...fieldsHere.map((f) => f.name)];
+    const prio = ['', 'Urgent', 'High', 'Normal', 'Low'];
+    const fmtField = (f: (typeof fieldsHere)[number], v: unknown) =>
+      v === null || v === undefined ? '' : f.type === 'dropdown' ? (f.config.options ?? []).find((o) => o.id === v)?.name ?? '' : f.type === 'labels' && Array.isArray(v) ? v.map((x) => (f.config.options ?? []).find((o) => o.id === x)?.name ?? x).join(', ') : Array.isArray(v) ? v.join(', ') : String(v);
+    downloadCsv(`${wd.locationName(loc).name}.csv`, [
+      header,
+      ...rows.map((t) => [
+        customId(wd.ws.prefix, t.seq),
+        t.name,
+        t.status.name,
+        prio[t.priority ?? 0] ?? '',
+        t.assignees.map((a) => a.name).join(', '),
+        t.startDate ? new Date(t.startDate).toISOString().slice(0, 10) : '',
+        t.dueDate ? new Date(t.dueDate).toISOString().slice(0, 10) : '',
+        t.tags.map((g) => g.name).join(', '),
+        t.list.name,
+        t.timeEstimate ?? '',
+        t.timeSpent ? (t.timeSpent / 3600).toFixed(2) : '',
+        t.points ?? '',
+        t.parentId ? (all.find((p) => p.id === t.parentId)?.name ?? '') : '',
+        t.createdAt.slice(0, 10),
+        ...fieldsHere.map((f) => fmtField(f, t.fields[f.id])),
+      ]),
+    ]);
+  };
   const visible = useMemo(() => (config ? filterTasks(all, config, ctx) : all), [all, config, ctx]);
+  visibleRef.current = visible;
 
   if (!exists) {
     return <EmptyState icon={<Layers />} title="Location not found" description="It may have been deleted or moved to another workspace." action={<Link to="/home" className="btn btn-primary">Go home</Link>} />;
@@ -208,11 +243,13 @@ export default function LocationPage({ type }: { type: LocationType }) {
           </button>
         )}
         {automating && <AutomationsModal loc={loc} onClose={() => setAutomating(false)} />}
+        {importing && <CsvImportModal listId={id} onClose={() => setImporting(false)} />}
         <button className="btn btn-primary btn-sm" onClick={() => openCreateTask({ listId: listForNew })}>
           <Plus size={14} /> Add Task
         </button>
       </div>
 
+      {type === 'list' && wd.listMap.get(id)?.sprintStart && <SprintBar listId={id} tasks={all} />}
       {/* Views row */}
       <div className="flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line px-3 no-scrollbar">
         {views?.map((v) => {
@@ -237,6 +274,14 @@ export default function LocationPage({ type }: { type: LocationType }) {
                       <MenuItem icon={<Copy size={14} />} onClick={() => (close(), duplicateView(v))}>
                         Duplicate view
                       </MenuItem>
+                      <MenuItem icon={<Download size={14} />} onClick={() => (close(), exportCsv())}>
+                        Export to CSV
+                      </MenuItem>
+                      {type === 'list' && (
+                        <MenuItem icon={<Upload size={14} />} onClick={() => (close(), setImporting(true))}>
+                          Import CSV…
+                        </MenuItem>
+                      )}
                       <div className="menu-sep" />
                       <MenuItem danger icon={<Trash2 size={14} />} onClick={() => (close(), deleteView(v))}>
                         Delete view
@@ -320,6 +365,57 @@ export default function LocationPage({ type }: { type: LocationType }) {
       ) : (
         <PageLoader />
       )}
+    </div>
+  );
+}
+
+/** Summary strip for sprint Lists: dates, time left, progress and "Complete sprint". */
+function SprintBar({ listId, tasks }: { listId: string; tasks: Task[] }) {
+  const wd = useWorkspace()!;
+  const navigate = useNavigate();
+  const list = wd.listMap.get(listId)!;
+  const start = new Date(list.sprintStart!);
+  const end = new Date(list.sprintEnd ?? list.sprintStart!);
+  const now = new Date();
+  const left = Math.ceil((end.getTime() - now.getTime()) / 86400000);
+  const top = tasks.filter((t) => !t.parentId && !t.archived);
+  const done = top.filter((t) => isDone(t.status.type));
+  const pts = top.reduce((s, t) => s + (t.points ?? 0), 0);
+  const ptsDone = done.reduce((s, t) => s + (t.points ?? 0), 0);
+  const ratio = pts ? ptsDone / pts : top.length ? done.length / top.length : 0;
+  const complete = async () => {
+    const open = top.length - done.length;
+    if (!(await confirmDialog({ title: 'Complete this sprint?', message: open ? `${open} unfinished task(s) move to the next sprint.` : 'Everything is done — nice work!', confirmText: 'Complete sprint' }))) return;
+    try {
+      const r = await api.post<{ moved: number; nextListId: string; nextName: string }>(`/lists/${listId}/complete-sprint`);
+      await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      toast.success(`Sprint completed · ${r.moved} task(s) moved to ${r.nextName}`);
+      navigate(`/l/${r.nextListId}`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-4 border-b border-line bg-[#F8AE00]/5 px-4 text-[13px]">
+      <span className="flex items-center gap-1.5 font-semibold">
+        <Zap size={14} className="text-[#F8AE00]" /> {format(start, 'MMM d')} – {format(end, 'MMM d')}
+      </span>
+      <span className={cn('text-xs', left < 0 ? 'font-semibold text-[#E44C4C]' : 'text-fg-muted')}>
+        {now < start ? `starts in ${Math.ceil((start.getTime() - now.getTime()) / 86400000)} day(s)` : left < 0 ? `ended ${-left} day(s) ago` : left === 0 ? 'last day' : `${left} day(s) left`}
+      </span>
+      <div className="flex items-center gap-2">
+        <div className="h-1.5 w-40 overflow-hidden rounded-full bg-hover">
+          <div className="h-full rounded-full bg-[#00B884]" style={{ width: `${Math.round(ratio * 100)}%` }} />
+        </div>
+        <span className="text-xs text-fg-muted">
+          {pts ? `${ptsDone}/${pts} points` : `${done.length}/${top.length} tasks`} done
+        </span>
+      </div>
+      <div className="flex-1" />
+      <button className="btn btn-secondary btn-sm" onClick={complete}>
+        Complete sprint
+      </button>
     </div>
   );
 }

@@ -27,6 +27,12 @@ import {
   Maximize2,
   Filter,
   Folder,
+  TrendingDown,
+  Gauge,
+  Layers,
+  Sigma,
+  Target,
+  Globe,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useTasks, useWorkspace } from '../lib/hooks';
@@ -48,6 +54,12 @@ const WIDGET_TYPES = [
   { type: 'task_list', title: 'Task list', hint: 'Overdue, due soon or recent tasks', icon: <ListChecks size={18} />, size: 6, config: { filter: 'overdue' } },
   { type: 'time_bar', title: 'Time tracked', hint: 'Hours per person this week', icon: <Clock size={18} />, size: 6, config: {} },
   { type: 'notes', title: 'Notes', hint: 'Free text for context', icon: <StickyNote size={18} />, size: 4, config: { text: '' } },
+  { type: 'burndown', title: 'Sprint burndown', hint: 'Remaining points in a sprint vs ideal', icon: <TrendingDown size={18} />, size: 6, config: {} },
+  { type: 'velocity', title: 'Velocity', hint: 'Points completed per sprint', icon: <Gauge size={18} />, size: 6, config: {} },
+  { type: 'cumulative_flow', title: 'Cumulative flow', hint: 'To do / in progress / done over 30 days', icon: <Layers size={18} />, size: 6, config: {} },
+  { type: 'calculation', title: 'Calculation', hint: 'Sum or average of points, estimates or a number field', icon: <Sigma size={18} />, size: 3, config: { op: 'sum', field: 'points' } },
+  { type: 'goals', title: 'Goals', hint: 'Progress of your Goals', icon: <Target size={18} />, size: 6, config: {} },
+  { type: 'embed', title: 'Embed', hint: 'Any web page (https)', icon: <Globe size={18} />, size: 6, config: { url: '' } },
 ];
 const METRICS: Record<string, { label: string; color: string; icon: React.ReactNode; fn: (t: Task[]) => number }> = {
   total: { label: 'Total tasks', color: '#7B68EE', icon: <ListChecks size={18} />, fn: (t) => t.length },
@@ -186,7 +198,7 @@ function WidgetCard({ widget, dashId, tasks, time }: { widget: Widget; dashId: s
           <GripVertical size={14} />
         </span>
         <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold">{widget.title}</h3>
-        {widget.type !== 'notes' && widget.type !== 'time_bar' && <span className="hidden truncate text-[11px] text-fg-faint sm:inline">{scopeLabel}</span>}
+        {!['notes', 'time_bar', 'goals', 'embed'].includes(widget.type) && <span className="hidden truncate text-[11px] text-fg-faint sm:inline">{scopeLabel}</span>}
         <Popover
           placement="bottom-end"
           render={({ close }) => (
@@ -242,7 +254,44 @@ function WidgetCard({ widget, dashId, tasks, time }: { widget: Widget; dashId: s
                   </button>
                 </Popover>
               )}
-              {widget.type !== 'notes' && widget.type !== 'time_bar' && (
+              {widget.type === 'calculation' && (
+                <Popover
+                  placement="left-start"
+                  render={({ close: c2 }) => (
+                    <div className="menu w-[220px]">
+                      <div className="menu-label">Operation</div>
+                      {['sum', 'avg', 'min', 'max', 'count'].map((op) => (
+                        <MenuItem key={op} onClick={() => (c2(), close(), patch({ config: { ...widget.config, op } }))} right={widget.config.op === op && <span className="text-primary">✓</span>}>
+                          {op === 'avg' ? 'Average' : op[0].toUpperCase() + op.slice(1)}
+                        </MenuItem>
+                      ))}
+                      <div className="menu-label">Of</div>
+                      {[['points', 'Sprint points'], ['timeEstimate', 'Time estimate'], ['timeSpent', 'Time tracked'], ...wd.fields.filter((f) => ['number', 'currency', 'rating', 'progress'].includes(f.type)).map((f) => [`cf:${f.id}`, f.name])].map(([k, l]) => (
+                        <MenuItem key={k} onClick={() => (c2(), close(), patch({ config: { ...widget.config, field: k } }))} right={widget.config.field === k && <span className="text-primary">✓</span>}>
+                          {l}
+                        </MenuItem>
+                      ))}
+                    </div>
+                  )}
+                >
+                  <button className="menu-item">
+                    <Sigma size={14} className="text-fg-muted" /> Calculation
+                  </button>
+                </Popover>
+              )}
+              {widget.type === 'embed' && (
+                <MenuItem
+                  icon={<Globe size={14} />}
+                  onClick={async () => {
+                    close();
+                    const url = await promptDialog({ title: 'Embed URL (https://…)', defaultValue: widget.config.url });
+                    if (url !== null) patch({ config: { ...widget.config, url: url.trim() } });
+                  }}
+                >
+                  Set URL
+                </MenuItem>
+              )}
+              {!['notes', 'time_bar', 'goals', 'embed'].includes(widget.type) && (
                 <Popover
                   placement="left-start"
                   render={({ close: c2 }) => (
@@ -292,7 +341,7 @@ function WidgetCard({ widget, dashId, tasks, time }: { widget: Widget; dashId: s
         </Popover>
       </div>
       <div className="min-h-0 flex-1 px-4 pb-4">
-        <WidgetBody widget={widget} tasks={scoped} time={time} onNotes={(text) => patch({ config: { ...widget.config, text } })} />
+        <WidgetBody widget={widget} tasks={scoped} allTasks={tasks} time={time} onNotes={(text) => patch({ config: { ...widget.config, text } })} />
       </div>
     </div>
   );
@@ -300,7 +349,7 @@ function WidgetCard({ widget, dashId, tasks, time }: { widget: Widget; dashId: s
 
 const tooltipStyle = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12, color: 'var(--fg)' };
 
-function WidgetBody({ widget, tasks, time, onNotes }: { widget: Widget; tasks: Task[]; time: TimeEntry[]; onNotes: (t: string) => void }) {
+function WidgetBody({ widget, tasks, allTasks, time, onNotes }: { widget: Widget; tasks: Task[]; allTasks: Task[]; time: TimeEntry[]; onNotes: (t: string) => void }) {
   const wd = useWorkspace()!;
   const openTask = useUI((s) => s.openTask);
   const open = tasks.filter((t) => !isDone(t.status.type));
@@ -394,6 +443,96 @@ function WidgetBody({ widget, tasks, time, onNotes }: { widget: Widget; tasks: T
         </ResponsiveContainer>
       );
     }
+    case 'burndown': {
+      const list = widget.config.listId ? wd.listMap.get(widget.config.listId) : undefined;
+      if (!list?.sprintStart) return <Hint text="Choose a sprint List as the data source (… → Data source)." />;
+      const s = startOfDay(new Date(list.sprintStart));
+      const e = startOfDay(new Date(list.sprintEnd ?? list.sprintStart));
+      const top = tasks.filter((t) => !t.parentId);
+      const usePts = top.some((t) => t.points);
+      const weight = (t: Task) => (usePts ? (t.points ?? 0) : 1);
+      const total = top.reduce((n, t) => n + weight(t), 0);
+      const days = eachDayOfInterval({ start: s, end: e });
+      const today = startOfDay(new Date());
+      const data = days.map((d, i) => ({
+        name: format(d, 'MMM d'),
+        ideal: +(total - (total * i) / Math.max(1, days.length - 1)).toFixed(1),
+        remaining: d > today ? null : total - top.filter((t) => t.closedAt && isDone(t.status.type) && startOfDay(new Date(t.closedAt)) <= d).reduce((n, t) => n + weight(t), 0),
+      }));
+      return (
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 10, right: 6, left: -26, bottom: 0 }}>
+            <CartesianGrid stroke="var(--line)" vertical={false} />
+            <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+            <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} />
+            <RTooltip contentStyle={tooltipStyle} />
+            <Area type="linear" dataKey="ideal" name="Ideal" stroke="#87909E" strokeDasharray="4 4" fill="none" />
+            <Area type="monotone" dataKey="remaining" name={usePts ? 'Points left' : 'Tasks left'} stroke="#E16B16" strokeWidth={2} fill="#E16B1622" connectNulls={false} />
+          </AreaChart>
+        </ResponsiveContainer>
+      );
+    }
+    case 'velocity': {
+      const list = widget.config.listId ? wd.listMap.get(widget.config.listId) : undefined;
+      const folder = list?.folderId ? wd.folderMap.get(list.folderId) : wd.spaces.flatMap((sp) => sp.folders).find((f) => f.sprint);
+      const sprints = (folder?.lists ?? []).filter((l) => l.sprintStart).slice(-8);
+      if (!sprints.length) return <Hint text="Create a Sprint folder, then pick one of its sprints as the data source." />;
+      const data = sprints.map((l) => ({
+        name: l.name.replace(/\s*\(.*\)$/, ''),
+        value: allTasks.filter((t) => t.listId === l.id && !t.parentId && isDone(t.status.type)).reduce((n, t) => n + (t.points ?? 1), 0),
+        color: '#7B68EE',
+      }));
+      return <Bars data={data} unit=" pts" />;
+    }
+    case 'cumulative_flow': {
+      const days = eachDayOfInterval({ start: addDays(startOfDay(new Date()), -29), end: startOfDay(new Date()) });
+      const data = days.map((d) => {
+        const end = addDays(d, 1).getTime();
+        const existing = tasks.filter((t) => new Date(t.createdAt).getTime() < end);
+        const doneN = existing.filter((t) => t.closedAt && isDone(t.status.type) && new Date(t.closedAt).getTime() < end).length;
+        const active = existing.filter((t) => !(t.closedAt && isDone(t.status.type) && new Date(t.closedAt).getTime() < end) && t.status.type === 'active').length;
+        return { name: format(d, 'MMM d'), done: doneN, active, todo: existing.length - doneN - active };
+      });
+      return (
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 10, right: 6, left: -26, bottom: 0 }}>
+            <CartesianGrid stroke="var(--line)" vertical={false} />
+            <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} interval={6} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} />
+            <RTooltip contentStyle={tooltipStyle} />
+            <Area type="monotone" stackId="1" dataKey="done" name="Done" stroke="#00B884" fill="#00B88455" />
+            <Area type="monotone" stackId="1" dataKey="active" name="In progress" stroke="#5F55EE" fill="#5F55EE55" />
+            <Area type="monotone" stackId="1" dataKey="todo" name="To do" stroke="#87909E" fill="#87909E44" />
+          </AreaChart>
+        </ResponsiveContainer>
+      );
+    }
+    case 'calculation': {
+      const field = String(widget.config.field ?? 'points');
+      const values = tasks
+        .map((t) => (field === 'points' ? t.points : field === 'timeEstimate' ? t.timeEstimate : field === 'timeSpent' ? t.timeSpent / 60 : field.startsWith('cf:') ? Number(t.fields[field.slice(3)]) : null))
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      const op = String(widget.config.op ?? 'sum');
+      const n = op === 'count' ? values.length : !values.length ? 0 : op === 'avg' ? values.reduce((a, b) => a + b, 0) / values.length : op === 'min' ? Math.min(...values) : op === 'max' ? Math.max(...values) : values.reduce((a, b) => a + b, 0);
+      const isTime = field === 'timeEstimate' || field === 'timeSpent';
+      const label = field === 'points' ? 'sprint points' : field === 'timeEstimate' ? 'estimated' : field === 'timeSpent' ? 'tracked' : (wd.fields.find((f) => `cf:${f.id}` === field)?.name ?? field);
+      return (
+        <div className="flex h-full flex-col justify-center">
+          <div className="text-[34px] leading-none font-bold tabular-nums">{isTime && op !== 'count' ? formatDuration(Math.round(n * 60)) : Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1)}</div>
+          <div className="mt-1 text-xs text-fg-muted">
+            {op === 'avg' ? 'average' : op} · {label} · {values.length} task(s)
+          </div>
+        </div>
+      );
+    }
+    case 'goals':
+      return <GoalsWidget />;
+    case 'embed':
+      return /^https:\/\//i.test(widget.config.url ?? '') ? (
+        <iframe title={widget.title} src={widget.config.url} className="h-full w-full rounded-md border border-line bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" />
+      ) : (
+        <Hint text="Set an https:// URL from the widget menu." />
+      );
     case 'time_bar': {
       const data = wd.members
         .map((m) => ({ name: m.name.split(' ')[0], value: +(time.filter((e) => e.userId === m.id).reduce((s, e) => s + e.duration, 0) / 3600).toFixed(1), color: m.color }))
@@ -454,3 +593,37 @@ function Bars({ data, unit }: { data: { name: string; value: number; color: stri
 }
 
 export { formatDuration };
+
+function Hint({ text }: { text: string }) {
+  return <div className="flex h-full items-center justify-center px-4 text-center text-[13px] text-fg-faint">{text}</div>;
+}
+
+function GoalsWidget() {
+  const wd = useWorkspace()!;
+  const { data } = useQuery({ queryKey: ['goals', wd.ws.id], queryFn: () => api.get<{ id: string; name: string; color: string; progress?: number; targets?: { startValue: number; targetValue: number; currentValue: number }[] }[]>(`/goals?workspaceId=${wd.ws.id}`) });
+  const progressOf = (g: NonNullable<typeof data>[number]) => {
+    if (typeof g.progress === 'number') return g.progress;
+    const ts = g.targets ?? [];
+    if (!ts.length) return 0;
+    return ts.reduce((s, t) => s + Math.max(0, Math.min(1, (t.currentValue - t.startValue) / ((t.targetValue - t.startValue) || 1))), 0) / ts.length;
+  };
+  if (!data?.length) return <Hint text="No Goals yet." />;
+  return (
+    <div className="-mx-1 h-full space-y-2.5 overflow-y-auto px-1">
+      {data.map((g) => {
+        const p = progressOf(g);
+        return (
+          <a key={g.id} href={`/goals/${g.id}`} className="block">
+            <div className="mb-1 flex items-center justify-between text-[13px]">
+              <span className="truncate font-medium">{g.name}</span>
+              <span className="text-xs text-fg-muted tabular-nums">{Math.round(p * 100)}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-hover">
+              <div className="h-full rounded-full" style={{ width: `${Math.round(p * 100)}%`, background: g.color }} />
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  );
+}

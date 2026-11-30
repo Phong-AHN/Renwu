@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
+import { api, errorMessage, queryClient } from '../../lib/api';
 import { CalendarDays, Hourglass, Plus, Tag as TagIcon, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { getWorkspaceData, taskActions, useWorkspace } from '../../lib/hooks';
 import type { CustomField, Task } from '../../lib/types';
 import { cn, customId, dueLabel, dueTone, formatDuration, formatMinutes, isDone, parseDuration, timeAgo } from '../../lib/utils';
 import { Popover } from '../ui/Popover';
-import { AvatarGroup, EmptyAvatar } from '../ui/Avatar';
+import { Avatar, AvatarGroup, EmptyAvatar } from '../ui/Avatar';
 import { PriorityFlag, StatusDot, StatusPill, TagChip, Checkbox } from '../ui/misc';
 import { DatePicker } from '../ui/DatePicker';
 import { AssigneeMenu, FieldEditor, PriorityMenu, StatusMenu, TagMenu, fieldDisplay } from './pickers';
@@ -137,6 +139,7 @@ export function EstimateControl({ task }: { task: Task }) {
             }}
           />
           <p className="mt-1.5 text-[11px] text-fg-faint">Press Enter to save · empty to clear</p>
+          {task.assignees.length > 1 && <AssigneeEstimates task={task} />}
         </div>
       )}
     >
@@ -244,5 +247,37 @@ export function AddButton({ onClick, label }: { onClick: () => void; label: stri
     <button onClick={onClick} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-fg-muted hover:bg-hover hover:text-fg">
       <Plus size={14} /> {label}
     </button>
+  );
+}
+
+/** Split a task's estimate between its assignees (the total is their sum). */
+function AssigneeEstimates({ task }: { task: Task }) {
+  const save = async (userId: string, text: string) => {
+    const minutes = text.trim() ? parseDuration(text) : null;
+    try {
+      await api.put(`/tasks/${task.id}/assignees/${userId}/estimate`, { minutes });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['task', task.id] });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <div className="mt-2 border-t border-line pt-2">
+      <div className="menu-label px-0">Per assignee</div>
+      {task.assignees.map((u) => (
+        <div key={u.id} className="mb-1 flex items-center gap-2">
+          <Avatar user={u} size="xs" />
+          <span className="flex-1 truncate text-xs">{u.name}</span>
+          <input
+            className="input h-7 w-[80px] px-2 text-xs"
+            placeholder="—"
+            defaultValue={formatMinutes(task.assigneeEstimates?.[u.id] ?? null)}
+            onBlur={(e) => e.target.value !== formatMinutes(task.assigneeEstimates?.[u.id] ?? null) && save(u.id, e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </div>
+      ))}
+    </div>
   );
 }
