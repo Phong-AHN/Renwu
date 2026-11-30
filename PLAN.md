@@ -125,3 +125,14 @@ SSO/billing, mobile app, collaborative editing đồng thời từng ký tự (D
   2026-12-01; gói SDK cho IaC không cài được trong phiên này). Postgres không mở cổng public.
 - Lỗi phát hiện khi chạy trên production và đã sửa: seed chạy ở UTC làm lệch hạn chót một ngày (giờ VN) →
   tính ngày theo `SEED_TZ`; worker khởi động trước khi web migrate xong → worker chờ schema + retry job.
+
+## 9. Import từ ClickUp (2026-11-30)
+- Settings → Import: người dùng tự dán ClickUp API token (token không đi qua người vận hành), chọn Workspace
+  và các mục; import chạy nền trong service web (cần volume để lưu file), có tiến độ realtime, huỷ được,
+  tự giãn nhịp theo rate limit, token mã hoá AES-GCM và xoá khi xong; job dở dang được đánh dấu failed khi
+  server khởi động lại.
+- Thành viên import là tài khoản "chờ kích hoạt"; admin cấp mật khẩu tạm một lần. Quy tắc an toàn: chỉ cấp
+  khi người yêu cầu là admin của mọi workspace tài khoản đó thuộc về. Lời mời thành viên mới dùng mật khẩu
+  tạm ngẫu nhiên thay cho `password123`.
+- Kiểm thử bằng server ClickUp giả lập: 50/50 kịch bản (phân trang task/comment, 429, override status,
+  custom field, file/link, SSRF, Docs/Goals/Chat, huỷ, import lại, chặn chiếm tài khoản).

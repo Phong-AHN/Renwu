@@ -80,6 +80,33 @@ Muốn xoá sạch và nạp lại dữ liệu demo trên production (**mất to
 `railway ssh --service renwu` (cần SSH key đã đăng ký với Railway) rồi chạy
 `cd /app/server && node --import tsx prisma/seed.ts --reset`.
 
+## Chuyển dữ liệu từ ClickUp
+
+Renwu có sẵn trình import cho **toàn bộ một ClickUp Workspace** (Settings → **Import**):
+
+1. Trong ClickUp: bấm avatar → **Settings** → **Apps** → mục **API Token** → **Generate** (hoặc copy token
+   đang có, bắt đầu bằng `pk_`).
+2. Trong Renwu: **Settings → Import** → dán token → **Connect** → chọn Workspace và các mục muốn chép →
+   **Start import**. Có thể đóng trang; tiến độ chạy nền và cập nhật realtime.
+3. Xong thì bấm **Open workspace**. Vào **Settings → People** → **Temporary password** để cấp mật khẩu tạm
+   (hiện một lần) cho đồng nghiệp cần đăng nhập; lần đăng nhập đầu tiên sẽ "nhận" tài khoản.
+4. Có thể vào ClickUp tạo lại token để vô hiệu token cũ.
+
+**Được chép:** thành viên (và vai trò), Space/Folder/List, bộ status (kể cả override ở Folder/List), custom
+field, tag, task & subtask lồng nhau (cả task đã đóng/đã archive), mô tả, độ ưu tiên, ngày, ước lượng, sprint
+points, checklist, phụ thuộc/liên kết, comment + reply + @mention + reaction, file đính kèm (file trên ClickUp
+được tải về; link ngoài giữ nguyên dạng link), time tracking, Docs (cả trang con), Goals + target, kênh chat
+public cùng tin nhắn.
+
+**Không chép / giới hạn:** Dashboards, Views, Automations, Whiteboards; kênh chat private và tin nhắn riêng
+(để không lộ cho cả workspace); custom field loại formula/relationship/file; ảnh chèn trong mô tả (vẫn có
+trong phần đính kèm); subfolder được làm phẳng thành "Cha / Con"; mã task kiểu `SHE-12` của ClickUp được ghi
+trong activity "imported". Mỗi lần import tạo một workspace mới, không ghi đè dữ liệu cũ.
+
+**Thời gian:** ClickUp cho ~100 request/phút với gói Free–Business (khoảng 2–3 request mỗi task), nên
+workspace vài nghìn task có thể mất cả giờ. **Đừng redeploy service web khi đang import** — job sẽ dừng và
+cần chạy lại.
+
 ## Tính năng
 
 **Hệ phân cấp & điều hướng**
