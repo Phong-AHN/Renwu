@@ -29,6 +29,8 @@ import {
   Trash2,
   UserPlus,
   CircleDot,
+  Lock,
+  Share2,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useWorkspace, useWorkspaces } from '../../lib/hooks';
@@ -36,6 +38,7 @@ import { useUI } from '../../store/ui';
 import type { Favorite, Folder, List, Space } from '../../lib/types';
 import { cn, copyToClipboard } from '../../lib/utils';
 import { MenuItem, Popover, Tooltip } from '../ui/Popover';
+import { ShareSpaceModal } from './ShareSpaceModal';
 import { ColorSwatches, SpaceIcon } from '../ui/misc';
 import { confirmDialog, promptDialog } from '../ui/Modal';
 import { useNotifications } from './Topbar';
@@ -66,15 +69,17 @@ export function Sidebar() {
   const [spacesOpen, setSpacesOpen] = useState(true);
   const navigate = useNavigate();
 
+  const isGuest = useWorkspace()?.role === 'guest';
+  // Guests only get what's shared with them: no workspace-wide hubs.
   const nav = [
     { to: '/home', icon: <Home size={16} />, label: 'Home' },
     { to: '/inbox', icon: <Inbox size={16} />, label: 'Inbox', badge: unread },
-    { to: '/chat', icon: <MessageCircle size={16} />, label: 'Chat' },
+    { to: '/chat', icon: <MessageCircle size={16} />, label: 'Chat', member: true },
     { to: '/docs', icon: <FileText size={16} />, label: 'Docs' },
-    { to: '/dashboards', icon: <LayoutDashboard size={16} />, label: 'Dashboards' },
-    { to: '/goals', icon: <Target size={16} />, label: 'Goals' },
+    { to: '/dashboards', icon: <LayoutDashboard size={16} />, label: 'Dashboards', member: true },
+    { to: '/goals', icon: <Target size={16} />, label: 'Goals', member: true },
     { to: '/timesheets', icon: <Clock size={16} />, label: 'Timesheets' },
-  ];
+  ].filter((n) => !(isGuest && n.member));
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -174,12 +179,14 @@ export function Sidebar() {
               onStatuses={(t) => setStatusTarget(t)}
             />
           ))}
-          <button
-            onClick={() => setCreate({ kind: 'space' })}
-            className="mt-0.5 flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg"
-          >
-            <Plus size={15} /> New Space
-          </button>
+          {!isGuest && (
+            <button
+              onClick={() => setCreate({ kind: 'space' })}
+              className="mt-0.5 flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg"
+            >
+              <Plus size={15} /> New Space
+            </button>
+          )}
         </Section>
       </div>
 
@@ -297,7 +304,7 @@ function TreeLink({
 }: {
   to: string;
   icon: ReactNode;
-  label: string;
+  label: ReactNode;
   depth: number;
   count?: number;
   chevron?: 'open' | 'closed';
@@ -370,20 +377,32 @@ function SpaceNode({
   const open = expanded[space.id] ?? true;
   const navigate = useNavigate();
   const wd = useWorkspace();
+  const [sharing, setSharing] = useState(false);
+  const isGuest = wd?.role === 'guest';
   return (
     <div>
+      {sharing && <ShareSpaceModal space={space} onClose={() => setSharing(false)} />}
       <TreeLink
         to={`/s/${space.id}`}
         icon={<SpaceIcon name={space.name} color={space.color} size={18} />}
-        label={space.name}
+        label={
+          <span className="flex items-center gap-1">
+            <span className="truncate">{space.name}</span>
+            {space.private && <Lock size={11} className="shrink-0 text-fg-faint" aria-label="Private Space" />}
+          </span>
+        }
         depth={0}
         chevron={open ? 'open' : 'closed'}
         onChevron={() => setExpanded(space.id, !open)}
         actions={
+          isGuest ? undefined : (
           <>
             <Popover
               render={({ close }) => (
                 <div className="menu w-[230px]">
+                  <MenuItem icon={<Share2 size={15} />} onClick={() => (close(), setSharing(true))}>
+                    Share & permissions
+                  </MenuItem>
                   <MenuItem icon={<Pencil size={15} />} onClick={async () => {
                     close();
                     const name = await promptDialog({ title: 'Rename Space', defaultValue: space.name });
@@ -470,6 +489,7 @@ function SpaceNode({
               </button>
             </Popover>
           </>
+          )
         }
       />
       {open && (

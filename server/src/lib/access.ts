@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma, notFound, forbidden } from './core.js';
 
 export type EntityKind =
@@ -123,17 +124,115 @@ export async function workspaceOf(kind: EntityKind, id: string): Promise<string>
   return ws;
 }
 
-export async function requireMember(userId: string, workspaceId: string) {
+export const isAdminRole = (role: string) => role === 'owner' || role === 'admin';
+
+/** `notGuest`: workspace-level features (Docs hub, Goals, Dashboards, Chat, creating structure) are for members. */
+export async function requireMember(userId: string, workspaceId: string, opts: { notGuest?: boolean } = {}) {
   const m = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } });
   if (!m) throw forbidden('You are not a member of this workspace');
+  if (opts.notGuest && m.role === 'guest') throw forbidden('Guests can only open the Spaces shared with them');
   return m;
 }
 
-/** Resolve the entity's workspace and assert the user is a member. Returns workspaceId. */
-export async function authorize(userId: string, kind: EntityKind, id: string, opts: { admin?: boolean } = {}) {
+/* ----------------------------- Space permissions ----------------------------- */
+/*
+ * Owners/admins see every Space. Members see public Spaces plus private Spaces shared with them.
+ * Guests only see Spaces explicitly shared with them (public or private).
+ */
+export async function visibleSpaceIds(userId: string, workspaceId: string, role?: string): Promise<string[] | null> {
+  const r = role ?? (await requireMember(userId, workspaceId)).role;
+  if (isAdminRole(r)) return null; // everything
+  const [spaces, shared] = await Promise.all([
+    prisma.space.findMany({ where: { workspaceId }, select: { id: true, private: true } }),
+    prisma.spaceMember.findMany({ where: { userId, space: { workspaceId } }, select: { spaceId: true } }),
+  ]);
+  const mine = new Set(shared.map((x) => x.spaceId));
+  return spaces.filter((x) => mine.has(x.id) || (!x.private && r !== 'guest')).map((x) => x.id);
+}
+
+/** Prisma filter for Lists the user may see in a workspace ({} when unrestricted). */
+export async function listScope(userId: string, workspaceId: string, role?: string): Promise<Prisma.ListWhereInput> {
+  const ids = await visibleSpaceIds(userId, workspaceId, role);
+  return ids ? { spaceId: { in: ids } } : {};
+}
+
+/** Prisma filter for Docs: Space docs follow the Space; workspace docs are for members only. */
+export async function docScope(userId: string, workspaceId: string, role: string): Promise<Prisma.DocWhereInput> {
+  const ids = await visibleSpaceIds(userId, workspaceId, role);
+  if (!ids) return {};
+  return role === 'guest' ? { spaceId: { in: ids } } : { OR: [{ spaceId: null }, { spaceId: { in: ids } }] };
+}
+
+/** The Space an entity lives in: id, null (workspace-level), or undefined (not Space-scoped). */
+async function spaceOf(kind: EntityKind, id: string): Promise<string | null | undefined> {
+  const viaTask = async (taskId: string | null | undefined) =>
+    taskId ? ((await prisma.task.findUnique({ where: { id: taskId }, select: { list: { select: { spaceId: true } } } }))?.list.spaceId ?? undefined) : undefined;
+  switch (kind) {
+    case 'space':
+      return id;
+    case 'folder':
+      return (await prisma.folder.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId;
+    case 'list':
+      return (await prisma.list.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId;
+    case 'task':
+      return viaTask(id);
+    case 'status': {
+      const st = await prisma.status.findUnique({ where: { id }, select: { spaceId: true, list: { select: { spaceId: true } } } });
+      return st?.spaceId ?? st?.list?.spaceId;
+    }
+    case 'checklist':
+      return viaTask((await prisma.checklist.findUnique({ where: { id }, select: { taskId: true } }))?.taskId);
+    case 'checklistItem':
+      return viaTask((await prisma.checklistItem.findUnique({ where: { id }, select: { checklist: { select: { taskId: true } } } }))?.checklist.taskId);
+    case 'attachment':
+      return viaTask((await prisma.attachment.findUnique({ where: { id }, select: { taskId: true } }))?.taskId);
+    case 'timeEntry':
+      return viaTask((await prisma.timeEntry.findUnique({ where: { id }, select: { taskId: true } }))?.taskId);
+    case 'comment': {
+      const c = await prisma.comment.findUnique({ where: { id }, select: { taskId: true, doc: { select: { spaceId: true } } } });
+      return c?.taskId ? viaTask(c.taskId) : (c?.doc?.spaceId ?? null);
+    }
+    case 'doc':
+      return (await prisma.doc.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId ?? null;
+    case 'customField':
+      return (await prisma.customField.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId ?? undefined;
+    case 'view': {
+      const v = await prisma.view.findUnique({ where: { id }, select: { parentType: true, parentId: true } });
+      if (!v || v.parentType === 'workspace') return undefined;
+      return spaceOf(v.parentType as EntityKind, v.parentId);
+    }
+    default:
+      return undefined;
+  }
+}
+
+const GUEST_BLOCKED = new Set<EntityKind>(['goal', 'target', 'dashboard', 'widget', 'channel', 'message']);
+
+async function assertSpaceAccess(userId: string, role: string, kind: EntityKind, id: string) {
+  if (role === 'guest' && GUEST_BLOCKED.has(kind)) throw forbidden('Guests can only open the Spaces shared with them');
+  const spaceId = await spaceOf(kind, id);
+  if (spaceId === undefined) return;
+  if (spaceId === null) {
+    if (role === 'guest') throw forbidden('Guests can only open the Spaces shared with them');
+    return;
+  }
+  const space = await prisma.space.findUnique({ where: { id: spaceId }, select: { private: true } });
+  if (!space || (!space.private && role !== 'guest')) return;
+  const shared = await prisma.spaceMember.findUnique({ where: { spaceId_userId: { spaceId, userId } } });
+  // 404 rather than 403 so private Spaces don't reveal that they exist.
+  if (!shared) throw notFound(kind.charAt(0).toUpperCase() + kind.slice(1));
+}
+
+/**
+ * Resolve the entity's workspace and assert the user may access it. Returns workspaceId.
+ * `admin`: owner/admin only. `manage`: changes to structure/settings (not allowed for guests).
+ */
+export async function authorize(userId: string, kind: EntityKind, id: string, opts: { admin?: boolean; manage?: boolean } = {}) {
   const workspaceId = await workspaceOf(kind, id);
   const m = await requireMember(userId, workspaceId);
-  if (opts.admin && !['owner', 'admin'].includes(m.role)) throw forbidden('Admin permission required');
+  if (opts.admin && !isAdminRole(m.role)) throw forbidden('Admin permission required');
+  if (opts.manage && m.role === 'guest') throw forbidden('Guests cannot change Spaces, Folders, Lists or settings');
+  if (!isAdminRole(m.role)) await assertSpaceAccess(userId, m.role, kind, id);
   return workspaceId;
 }
 

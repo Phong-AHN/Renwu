@@ -26,12 +26,16 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
-  const { tab = 'profile' } = useParams();
+  const { tab: rawTab = 'profile' } = useParams();
+  const isGuest = useWorkspace()?.role === 'guest';
+  // Guests manage their own account only.
+  const groups = isGuest ? ['Account'] : ['Account', 'Workspace'];
+  const tab = isGuest && !['profile', 'preferences'].includes(rawTab) ? 'profile' : rawTab;
   return (
     <div className="flex h-full min-h-0">
       <aside className="w-[230px] shrink-0 border-r border-line bg-subtle p-3">
         <h1 className="px-2 pt-1 pb-3 text-[16px] font-semibold">Settings</h1>
-        {['Account', 'Workspace'].map((g) => (
+        {groups.map((g) => (
           <div key={g} className="mb-3">
             <div className="menu-label">{g}</div>
             {TABS.filter((t) => t.group === g).map((t) => (

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Status } from '@prisma/client';
-import { prisma, badRequest } from '../lib/core.js';
-import { authorize } from '../lib/access.js';
+import { prisma, badRequest, forbidden, userSelect } from '../lib/core.js';
+import { authorize, isAdminRole, requireMember } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 import { remapStatus } from '../lib/tasks.js';
 import { createSpace, DEFAULT_STATUSES } from './workspaces.js';
@@ -33,14 +33,16 @@ router.post('/spaces', async (req, res) => {
       statuses: z.array(statusSchema).min(1).optional(),
     })
     .parse(req.body);
-  await authorize(req.userId, 'workspace', body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const space = await createSpace(body.workspaceId, body, body.statuses ?? DEFAULT_STATUSES);
+  // The creator always keeps access to a private Space they make.
+  if (space.private) await prisma.spaceMember.create({ data: { spaceId: space.id, userId: req.userId } });
   refresh(body.workspaceId, req.socketId);
   res.json(space);
 });
 
 router.patch('/spaces/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'space', req.params.id);
+  const ws = await authorize(req.userId, 'space', req.params.id, { manage: true });
   const body = z
     .object({
       name: z.string().trim().min(1).optional(),
@@ -52,19 +54,45 @@ router.patch('/spaces/:id', async (req, res) => {
       archived: z.boolean().optional(),
     })
     .parse(req.body);
+  if (body.private !== undefined) {
+    const me = await requireMember(req.userId, ws);
+    if (!isAdminRole(me.role)) throw forbidden('Only admins can change who can see a Space');
+  }
   const space = await prisma.space.update({ where: { id: req.params.id }, data: body });
   refresh(ws, req.socketId, body.archived !== undefined);
   res.json(space);
 });
 
 router.delete('/spaces/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'space', req.params.id);
+  const ws = await authorize(req.userId, 'space', req.params.id, { manage: true });
   await prisma.$transaction([
     prisma.task.deleteMany({ where: { list: { spaceId: req.params.id } } }),
     prisma.space.delete({ where: { id: req.params.id } }),
   ]);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
+});
+
+/* ----------------------------- Sharing ----------------------------- */
+
+/** Who a Space is shared with (private Spaces: who can see it; any Space: which guests can). */
+router.get('/spaces/:id/members', async (req, res) => {
+  await authorize(req.userId, 'space', req.params.id);
+  const rows = await prisma.spaceMember.findMany({ where: { spaceId: req.params.id }, include: { user: { select: userSelect } }, orderBy: { createdAt: 'asc' } });
+  res.json(rows.map((r) => r.user));
+});
+
+router.put('/spaces/:id/members', async (req, res) => {
+  const ws = await authorize(req.userId, 'space', req.params.id, { admin: true });
+  const { userIds } = z.object({ userIds: z.array(z.string()).max(500) }).parse(req.body);
+  const valid = await prisma.workspaceMember.findMany({ where: { workspaceId: ws, userId: { in: userIds } }, select: { userId: true } });
+  const keep = valid.map((v) => v.userId);
+  await prisma.$transaction([
+    prisma.spaceMember.deleteMany({ where: { spaceId: req.params.id, userId: { notIn: keep } } }),
+    prisma.spaceMember.createMany({ data: keep.map((userId) => ({ spaceId: req.params.id, userId })), skipDuplicates: true }),
+  ]);
+  invalidate(ws, [['bootstrap', ws], ['tasks'], ['space-members', req.params.id]], req.socketId);
+  res.json({ ok: true, userIds: keep });
 });
 
 /** Replace a status set, remapping tasks that used removed statuses. */
@@ -95,7 +123,7 @@ async function replaceStatuses(
 }
 
 router.put('/spaces/:id/statuses', async (req, res) => {
-  const ws = await authorize(req.userId, 'space', req.params.id);
+  const ws = await authorize(req.userId, 'space', req.params.id, { manage: true });
   const { statuses } = z.object({ statuses: z.array(statusSchema) }).parse(req.body);
   const existing = await prisma.status.findMany({ where: { spaceId: req.params.id } });
   const saved = await replaceStatuses(existing, statuses, { spaceId: req.params.id });
@@ -125,7 +153,7 @@ async function insertStatus(existing: Status[], input: z.infer<typeof newStatusS
 }
 
 router.post('/spaces/:id/statuses', async (req, res) => {
-  const ws = await authorize(req.userId, 'space', req.params.id);
+  const ws = await authorize(req.userId, 'space', req.params.id, { manage: true });
   const input = newStatusSchema.parse(req.body);
   const existing = await prisma.status.findMany({ where: { spaceId: req.params.id } });
   const status = await insertStatus(existing, input, { spaceId: req.params.id });
@@ -134,7 +162,7 @@ router.post('/spaces/:id/statuses', async (req, res) => {
 });
 
 router.post('/lists/:id/statuses', async (req, res) => {
-  const ws = await authorize(req.userId, 'list', req.params.id);
+  const ws = await authorize(req.userId, 'list', req.params.id, { manage: true });
   const input = newStatusSchema.parse(req.body);
   const existing = await prisma.status.findMany({ where: { listId: req.params.id } });
   if (!existing.length) throw badRequest('This List uses its Space statuses — add the status to the Space instead');
@@ -147,7 +175,7 @@ router.post('/lists/:id/statuses', async (req, res) => {
 
 router.post('/folders', async (req, res) => {
   const body = z.object({ spaceId: z.string(), name: z.string().trim().min(1), color: z.string().nullable().optional() }).parse(req.body);
-  const ws = await authorize(req.userId, 'space', body.spaceId);
+  const ws = await authorize(req.userId, 'space', body.spaceId, { manage: true });
   const last = await prisma.folder.findFirst({ where: { spaceId: body.spaceId }, orderBy: { order: 'desc' } });
   const folder = await prisma.folder.create({ data: { ...body, order: (last?.order ?? 0) + 1000 } });
   // A new folder starts with one list, like ClickUp.
@@ -157,7 +185,7 @@ router.post('/folders', async (req, res) => {
 });
 
 router.patch('/folders/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'folder', req.params.id);
+  const ws = await authorize(req.userId, 'folder', req.params.id, { manage: true });
   const body = z
     .object({
       name: z.string().trim().min(1).optional(),
@@ -172,7 +200,7 @@ router.patch('/folders/:id', async (req, res) => {
 });
 
 router.delete('/folders/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'folder', req.params.id);
+  const ws = await authorize(req.userId, 'folder', req.params.id, { manage: true });
   await prisma.$transaction([
     prisma.task.deleteMany({ where: { list: { folderId: req.params.id } } }),
     prisma.folder.delete({ where: { id: req.params.id } }),
@@ -193,7 +221,7 @@ router.post('/lists', async (req, res) => {
       description: z.string().nullable().optional(),
     })
     .parse(req.body);
-  const ws = await authorize(req.userId, 'space', body.spaceId);
+  const ws = await authorize(req.userId, 'space', body.spaceId, { manage: true });
   if (body.folderId) {
     const f = await prisma.folder.findUnique({ where: { id: body.folderId } });
     if (!f || f.spaceId !== body.spaceId) throw badRequest('Folder does not belong to this space');
@@ -208,7 +236,7 @@ router.post('/lists', async (req, res) => {
 });
 
 router.patch('/lists/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'list', req.params.id);
+  const ws = await authorize(req.userId, 'list', req.params.id, { manage: true });
   const body = z
     .object({
       name: z.string().trim().min(1).optional(),
@@ -223,7 +251,7 @@ router.patch('/lists/:id', async (req, res) => {
   const list = await prisma.list.findUniqueOrThrow({ where: { id: req.params.id }, include: { statuses: true } });
   const targetSpace = body.spaceId ?? list.spaceId;
   if (body.spaceId && body.spaceId !== list.spaceId) {
-    const tws = await authorize(req.userId, 'space', body.spaceId);
+    const tws = await authorize(req.userId, 'space', body.spaceId, { manage: true });
     if (tws !== ws) throw badRequest('Cannot move a list across workspaces');
     if (!list.statuses.length) {
       // List inherits statuses: remap its tasks onto the new space's statuses.
@@ -245,7 +273,7 @@ router.patch('/lists/:id', async (req, res) => {
 });
 
 router.delete('/lists/:id', async (req, res) => {
-  const ws = await authorize(req.userId, 'list', req.params.id);
+  const ws = await authorize(req.userId, 'list', req.params.id, { manage: true });
   await prisma.$transaction([
     prisma.task.deleteMany({ where: { listId: req.params.id } }),
     prisma.list.delete({ where: { id: req.params.id } }),
@@ -256,7 +284,7 @@ router.delete('/lists/:id', async (req, res) => {
 
 /** statuses: null → inherit from space; array → custom status set for this list. */
 router.put('/lists/:id/statuses', async (req, res) => {
-  const ws = await authorize(req.userId, 'list', req.params.id);
+  const ws = await authorize(req.userId, 'list', req.params.id, { manage: true });
   const { statuses } = z.object({ statuses: z.array(statusSchema).nullable() }).parse(req.body);
   const list = await prisma.list.findUniqueOrThrow({ where: { id: req.params.id }, include: { statuses: true } });
   const spaceStatuses = await prisma.status.findMany({ where: { spaceId: list.spaceId }, orderBy: { order: 'asc' } });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, forbidden, htmlToText } from '../lib/core.js';
-import { authorize, requireMember } from '../lib/access.js';
+import { authorize, requireMember, listScope, visibleSpaceIds, docScope } from '../lib/access.js';
 import { invalidate, emitToWorkspace } from '../lib/realtime.js';
 import { broadcastTask, notifyUsers, taskAudience, addWatchers, mentionIds } from '../lib/tasks.js';
 
@@ -136,14 +136,19 @@ router.post('/notifications/bulk', async (req, res) => {
 router.get('/search', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
   const q = String(req.query.q || '').trim();
-  await requireMember(req.userId, workspaceId);
+  const me = await requireMember(req.userId, workspaceId);
   if (!q) return res.json({ tasks: [], lists: [], folders: [], spaces: [], docs: [], people: [] });
+  const scope = await listScope(req.userId, workspaceId, me.role);
+  const spaceIds = await visibleSpaceIds(req.userId, workspaceId, me.role);
+  const spaceFilter = spaceIds ? { id: { in: spaceIds } } : {};
+  const docFilter = await docScope(req.userId, workspaceId, me.role);
   const seqMatch = /^(?:[A-Za-z]+-)?(\d+)$/.exec(q);
   const [tasks, lists, folders, spaces, docs, people] = await Promise.all([
     prisma.task.findMany({
       where: {
         workspaceId,
         archived: false,
+        list: scope,
         OR: [
           { name: { contains: q, mode: 'insensitive' as const } },
           { description: { contains: q, mode: 'insensitive' as const } },
@@ -161,22 +166,22 @@ router.get('/search', async (req, res) => {
       orderBy: { updatedAt: 'desc' },
     }),
     prisma.list.findMany({
-      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId } },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId, ...spaceFilter } },
       select: { id: true, name: true, color: true, space: { select: { name: true, color: true } } },
       take: 6,
     }),
     prisma.folder.findMany({
-      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId } },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, space: { workspaceId, ...spaceFilter } },
       select: { id: true, name: true, space: { select: { name: true, color: true } } },
       take: 5,
     }),
     prisma.space.findMany({
-      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, workspaceId },
+      where: { name: { contains: q, mode: 'insensitive' as const }, archived: false, workspaceId, ...spaceFilter },
       select: { id: true, name: true, color: true },
       take: 5,
     }),
     prisma.doc.findMany({
-      where: { workspaceId, archived: false, OR: [{ title: { contains: q, mode: 'insensitive' as const } }, { content: { contains: q, mode: 'insensitive' as const } }] },
+      where: { ...docFilter,  workspaceId, archived: false, OR: [{ title: { contains: q, mode: 'insensitive' as const } }, { content: { contains: q, mode: 'insensitive' as const } }] },
       select: { id: true, title: true, icon: true, updatedAt: true },
       take: 6,
     }),
@@ -193,7 +198,7 @@ router.get('/search', async (req, res) => {
 
 router.get('/chat/channels', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
-  await requireMember(req.userId, workspaceId);
+  await requireMember(req.userId, workspaceId, { notGuest: true });
   const channels = await prisma.chatChannel.findMany({
     where: { workspaceId },
     orderBy: { createdAt: 'asc' },
@@ -209,7 +214,7 @@ router.post('/chat/channels', async (req, res) => {
   const body = z
     .object({ workspaceId: z.string(), name: z.string().trim().min(1), description: z.string().default('') })
     .parse(req.body);
-  await requireMember(req.userId, body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const channel = await prisma.chatChannel.create({
     data: { ...body, name: body.name.toLowerCase().replace(/\s+/g, '-') },
   });

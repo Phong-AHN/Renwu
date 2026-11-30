@@ -314,7 +314,7 @@ function ClickUpWizard() {
                 )}
               </span>
             </p>
-            <p className="pl-6">Private Spaces become visible to everyone you give access to in the new workspace.</p>
+            <p className="pl-6">Private Spaces stay private: only admins and the people ClickUp lists on the Space can see them.</p>
             <p className="pl-6">
               ClickUp allows ~100 requests/minute on Free–Business plans (about 2–3 per task), so big workspaces can take a while. You can close this page — it keeps running.
             </p>

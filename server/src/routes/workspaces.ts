@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, forbidden } from '../lib/core.js';
-import { administersAllWorkspacesOf, authorize, requireMember } from '../lib/access.js';
+import { administersAllWorkspacesOf, authorize, requireMember, visibleSpaceIds } from '../lib/access.js';
 import { invalidate, joinUserToWorkspace } from '../lib/realtime.js';
 import { generateTempPassword } from '../lib/secrets.js';
 
@@ -75,6 +75,7 @@ router.post('/', async (req, res) => {
 router.get('/:id/bootstrap', async (req, res) => {
   const workspaceId = req.params.id;
   const me = await requireMember(req.userId, workspaceId);
+  const visible = await visibleSpaceIds(req.userId, workspaceId, me.role);
   const [workspace, members, spaces, counts, tags, fields, favorites] = await Promise.all([
     prisma.workspace.findUnique({ where: { id: workspaceId } }),
     prisma.workspaceMember.findMany({
@@ -83,9 +84,10 @@ router.get('/:id/bootstrap', async (req, res) => {
       orderBy: { createdAt: 'asc' },
     }),
     prisma.space.findMany({
-      where: { workspaceId, archived: false },
+      where: { workspaceId, archived: false, ...(visible ? { id: { in: visible } } : {}) },
       orderBy: { order: 'asc' },
       include: {
+        members: { select: { userId: true } },
         statuses: { orderBy: { order: 'asc' } },
         folders: {
           where: { archived: false },
@@ -107,7 +109,10 @@ router.get('/:id/bootstrap', async (req, res) => {
       _count: { _all: true },
     }),
     prisma.tag.findMany({ where: { workspaceId }, orderBy: { name: 'asc' } }),
-    prisma.customField.findMany({ where: { workspaceId }, orderBy: [{ order: 'asc' }, { createdAt: 'asc' }] }),
+    prisma.customField.findMany({
+      where: { workspaceId, ...(visible ? { OR: [{ spaceId: null }, { spaceId: { in: visible } }] } : {}) },
+      orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
+    }),
     prisma.favorite.findMany({ where: { workspaceId, userId: req.userId }, orderBy: { order: 'asc' } }),
   ]);
   const countMap = Object.fromEntries(counts.map((c) => [c.listId, c._count._all]));
@@ -129,8 +134,9 @@ router.get('/:id/bootstrap', async (req, res) => {
     workspace,
     role: me.role,
     members: members.map(({ user: { placeholderOf, ...u }, role }) => ({ ...u, role, pending: placeholderOf === workspaceId })),
-    spaces: spaces.map((s) => ({
+    spaces: spaces.map(({ members: shared, ...s }) => ({
       ...s,
+      memberIds: shared.map((x) => x.userId),
       folders: s.folders.map((f) => ({ ...f, lists: f.lists.map(withCount) })),
       lists: s.lists.map(withCount),
     })),

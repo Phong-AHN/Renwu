@@ -398,7 +398,6 @@ async function importTeam(
 
   const spaces = await fetchAll(`/api/v2/team/${teamId}/space`, 'spaces');
   const spaceMap = new Map<string, string>(); // cu space id → renwu id
-  const rawSpaces = new Map<string, any>(); // renwu space id → raw ClickUp space (for its member list)
   const lists: ListInfo[] = [];
 
   const createList = async (raw: any, spaceId: string, folderId: string | null, inherited: StatusRow[], folderStatuses: any[] | null, order: number, prefix: string) => {
@@ -466,7 +465,17 @@ async function importTeam(
       });
       rep.inc('spaces');
     }
-    rawSpaces.set(spaceId, sp);
+    if (sp.private) {
+      // Private in ClickUp → private in Renwu, shared with the people ClickUp lists on the Space.
+      const people = new Set([importer.id]);
+      for (const m of Array.isArray(sp.members) ? sp.members : []) {
+        const u = await ensureUser(m?.user ?? m);
+        if (u) people.add(u.id);
+      }
+      await prisma.spaceMember.createMany({ data: [...people].map((userId) => ({ spaceId, userId })), skipDuplicates: true });
+      if (!Array.isArray(sp.members))
+        rep.warn(`Private Space "${spaceName}": ClickUp did not list its members — only admins see it until you share it (Space menu → Share)`);
+    }
     const spaceStatuses = await createStatuses(sp.statuses, { spaceId });
 
     const folders = await fetchAll(`/api/v2/space/${sp.id}/folder`, 'folders');

@@ -6,7 +6,7 @@ import fs from 'fs';
 import { UPLOAD_DIR } from '../lib/uploads.js';
 import type { Prisma } from '@prisma/client';
 import { prisma, badRequest, notFound, userSelect, toDate, forbidden } from '../lib/core.js';
-import { authorize, requireMember } from '../lib/access.js';
+import { authorize, listScope, requireMember } from '../lib/access.js';
 import {
   taskInclude,
   serializeTask,
@@ -52,9 +52,9 @@ router.get('/tasks', async (req, res) => {
     await authorize(req.userId, 'space', spaceId);
     where.list = { spaceId, archived: false, OR: [{ folderId: null }, { folder: { archived: false } }] };
   } else if (workspaceId) {
-    await requireMember(req.userId, workspaceId);
+    const me = await requireMember(req.userId, workspaceId);
     where.workspaceId = workspaceId;
-    where.list = { archived: false, space: { archived: false } };
+    where.list = { archived: false, space: { archived: false }, ...(await listScope(req.userId, workspaceId, me.role)) };
   } else {
     throw badRequest('A location (listId, folderId, spaceId or workspaceId) is required');
   }
@@ -625,10 +625,10 @@ router.delete('/time/:id', async (req, res) => {
 router.get('/time', async (req, res) => {
   const { workspaceId, from, to, userId } = req.query as Record<string, string | undefined>;
   if (!workspaceId) throw badRequest('workspaceId is required');
-  await requireMember(req.userId, workspaceId);
+  const me = await requireMember(req.userId, workspaceId);
   const entries = await prisma.timeEntry.findMany({
     where: {
-      task: { workspaceId },
+      task: { workspaceId, list: await listScope(req.userId, workspaceId, me.role) },
       ...(userId ? { userId } : {}),
       startedAt: { gte: from ? new Date(from) : undefined, lt: to ? new Date(to) : undefined },
     },

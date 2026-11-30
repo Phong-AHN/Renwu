@@ -62,6 +62,8 @@ export interface Space {
   icon: string | null;
   description: string | null;
   private: boolean;
+  /** People the Space is shared with (private Spaces, guests). */
+  memberIds?: string[];
   order: number;
   statuses: Status[];
   folders: Folder[];

@@ -42,6 +42,7 @@ model User {
   checklistItems     ChecklistItem[]
   dashboards         Dashboard[]
   importJobs         ImportJob[]
+  spaceMemberships   SpaceMember[]
 }
 
 model Workspace {
@@ -93,11 +94,26 @@ model Space {
   createdAt   DateTime @default(now())
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   folders   Folder[]
   lists     List[]
   statuses  Status[]
   docs      Doc[]
+  members   SpaceMember[]
+}
+
+/// People a Space is shared with: required for private Spaces (members) and for guests.
+model SpaceMember {
+  id        String   @id @default(cuid())
+  spaceId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId])
+  @@index([userId])
 }
 
 model Folder {

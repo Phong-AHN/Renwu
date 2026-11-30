@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, toDate, notFound } from '../lib/core.js';
-import { authorize, requireMember, workspaceOf } from '../lib/access.js';
+import { authorize, requireMember, workspaceOf, docScope } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 
 /** Views, tags, custom fields, favorites, docs, dashboards and goals. */
@@ -56,7 +56,7 @@ router.post('/views', async (req, res) => {
       config: z.record(z.unknown()).optional(),
     })
     .parse(req.body);
-  const workspaceId = await authorize(req.userId, body.parentType, body.parentId);
+  const workspaceId = await authorize(req.userId, body.parentType, body.parentId, { manage: true });
   const last = await prisma.view.findFirst({
     where: { parentType: body.parentType, parentId: body.parentId },
     orderBy: { order: 'desc' },
@@ -92,7 +92,7 @@ router.patch('/views/:id', async (req, res) => {
 });
 
 router.delete('/views/:id', async (req, res) => {
-  const workspaceId = await authorize(req.userId, 'view', req.params.id);
+  const workspaceId = await authorize(req.userId, 'view', req.params.id, { manage: true });
   const v = await prisma.view.findUniqueOrThrow({ where: { id: req.params.id } });
   const count = await prisma.view.count({ where: { parentType: v.parentType, parentId: v.parentId } });
   if (count <= 1) throw badRequest('A location needs at least one view');
@@ -141,7 +141,7 @@ router.post('/custom-fields', async (req, res) => {
       config: z.record(z.unknown()).default({}),
     })
     .parse(req.body);
-  await requireMember(req.userId, body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const last = await prisma.customField.findFirst({ where: { workspaceId: body.workspaceId }, orderBy: { order: 'desc' } });
   const field = await prisma.customField.create({
     data: { ...body, config: JSON.stringify(body.config), order: (last?.order ?? 0) + 1000 },
@@ -151,7 +151,7 @@ router.post('/custom-fields', async (req, res) => {
 });
 
 router.patch('/custom-fields/:id', async (req, res) => {
-  const workspaceId = await authorize(req.userId, 'customField', req.params.id);
+  const workspaceId = await authorize(req.userId, 'customField', req.params.id, { manage: true });
   const body = z
     .object({ name: z.string().trim().min(1).optional(), config: z.record(z.unknown()).optional(), order: z.number().optional() })
     .parse(req.body);
@@ -164,7 +164,7 @@ router.patch('/custom-fields/:id', async (req, res) => {
 });
 
 router.delete('/custom-fields/:id', async (req, res) => {
-  const workspaceId = await authorize(req.userId, 'customField', req.params.id);
+  const workspaceId = await authorize(req.userId, 'customField', req.params.id, { manage: true });
   await prisma.customField.delete({ where: { id: req.params.id } });
   invalidate(workspaceId, [['bootstrap', workspaceId], ['tasks']], req.socketId);
   res.json({ ok: true });
@@ -198,9 +198,9 @@ router.delete('/favorites/:id', async (req, res) => {
 
 router.get('/docs', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
-  await requireMember(req.userId, workspaceId);
+  const me = await requireMember(req.userId, workspaceId);
   const docs = await prisma.doc.findMany({
-    where: { workspaceId, archived: false },
+    where: { workspaceId, archived: false, ...(await docScope(req.userId, workspaceId, me.role)) },
     select: {
       id: true,
       title: true,
@@ -229,7 +229,7 @@ router.post('/docs', async (req, res) => {
       icon: z.string().nullable().optional(),
     })
     .parse(req.body);
-  await requireMember(req.userId, body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const doc = await prisma.doc.create({ data: { ...body, creatorId: req.userId, order: Date.now() } });
   invalidate(body.workspaceId, [['docs', body.workspaceId]], req.socketId);
   res.json(doc);
@@ -283,7 +283,7 @@ const widgetOut = <T extends { config: string }>(w: T) => ({ ...w, config: parse
 
 router.get('/dashboards', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
-  await requireMember(req.userId, workspaceId);
+  await requireMember(req.userId, workspaceId, { notGuest: true });
   const list = await prisma.dashboard.findMany({
     where: { workspaceId },
     include: { creator: { select: userSelect }, _count: { select: { widgets: true } } },
@@ -294,7 +294,7 @@ router.get('/dashboards', async (req, res) => {
 
 router.post('/dashboards', async (req, res) => {
   const body = z.object({ workspaceId: z.string(), name: z.string().trim().min(1), template: z.boolean().default(true) }).parse(req.body);
-  await requireMember(req.userId, body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const d = await prisma.dashboard.create({ data: { workspaceId: body.workspaceId, name: body.name, creatorId: req.userId } });
   if (body.template) {
     const widgets = [
@@ -410,7 +410,7 @@ async function goalProgress(goalId: string) {
 
 router.get('/goals', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
-  await requireMember(req.userId, workspaceId);
+  await requireMember(req.userId, workspaceId, { notGuest: true });
   const goals = await prisma.goal.findMany({
     where: { workspaceId },
     include: { owner: { select: userSelect } },
@@ -439,7 +439,7 @@ router.post('/goals', async (req, res) => {
       ownerId: z.string().optional(),
     })
     .parse(req.body);
-  await requireMember(req.userId, body.workspaceId);
+  await requireMember(req.userId, body.workspaceId, { notGuest: true });
   const g = await prisma.goal.create({
     data: { ...body, dueDate: toDate(body.dueDate) ?? null, ownerId: body.ownerId ?? req.userId },
   });
