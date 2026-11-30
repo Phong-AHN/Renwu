@@ -30,9 +30,9 @@ export function TableView({ loc, all, visible, config, setConfig, ctx }: { loc: 
   const [newName, setNewName] = useState('');
   const rows = useMemo(() => {
     const { roots, children } = arrangeSubtasks(all, visible, config.subtasks);
-    const sorted = sortTasks(roots, config.sort);
+    const sorted = sortTasks(roots, config.sort, config.sort2, ctx.fields);
     if (config.subtasks !== 'expanded') return sorted.map((t) => ({ t, depth: 0 }));
-    return sorted.flatMap((t) => [{ t, depth: 0 }, ...sortTasks(children.get(t.id) ?? [], config.sort).map((k) => ({ t: k, depth: 1 }))]);
+    return sorted.flatMap((t) => [{ t, depth: 0 }, ...sortTasks(children.get(t.id) ?? [], config.sort, config.sort2, ctx.fields).map((k) => ({ t: k, depth: 1 }))]);
   }, [all, visible, config.subtasks, config.sort]);
   const columns = config.columns;
   const template = `44px 40px minmax(300px, 1fr) ${columns.map((c) => `${columnWidth(c, ctx.fields) + 16}px`).join(' ')} 40px`;

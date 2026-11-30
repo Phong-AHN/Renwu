@@ -21,6 +21,7 @@ const SettingsPage = lazy(() => import('./pages/Settings'));
 const TrashPage = lazy(() => import('./pages/Trash'));
 const PublicDoc = lazy(() => import('./pages/PublicView').then((m) => ({ default: m.PublicDoc })));
 const PublicTask = lazy(() => import('./pages/PublicView').then((m) => ({ default: m.PublicTask })));
+const PublicForm = lazy(() => import('./pages/PublicView').then((m) => ({ default: m.PublicForm })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuth((s) => s.token);
@@ -35,6 +36,7 @@ export default function App() {
       <Routes>
         <Route path="/p/doc/:token" element={<PublicDoc />} />
         <Route path="/p/task/:token" element={<PublicTask />} />
+        <Route path="/p/form/:token" element={<PublicForm />} />
         <Route path="/login" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="login" />} />
         <Route path="/register" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="register" />} />
         <Route

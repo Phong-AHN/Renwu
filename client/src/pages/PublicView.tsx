@@ -193,3 +193,121 @@ export function PublicTask() {
     </Shell>
   );
 }
+
+interface PublicFormField {
+  key: string;
+  label: string;
+  required?: boolean;
+  help?: string;
+  type: string;
+  options?: { id: string; name: string; color: string }[];
+}
+
+export function PublicForm() {
+  const { token } = useParams();
+  const [def, setDef] = useState<{ title: string; description: string; workspace: string; fields: PublicFormField[] } | null | undefined>(undefined);
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [state, setState] = useState<'idle' | 'sending' | 'done'>('idle');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    fetchPublic<{ title: string; description: string; workspace: string; fields: PublicFormField[] }>(`forms/${token}`).then(setDef);
+  }, [token]);
+  if (def === undefined) return <Shell>{null}</Shell>;
+  if (!def) return <NotShared />;
+  const set = (k: string, v: unknown) => setAnswers((a) => ({ ...a, [k]: v }));
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState('sending');
+    setError('');
+    const r = await fetch(`/api/public/forms/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers }) });
+    if (r.ok) setState('done');
+    else {
+      setError((await r.json().catch(() => null))?.error ?? 'Something went wrong');
+      setState('idle');
+    }
+  };
+  if (state === 'done')
+    return (
+      <Shell workspace={def.workspace}>
+        <div className="card mx-auto max-w-[560px] p-10 text-center">
+          <CheckCircle2 size={40} className="mx-auto mb-3 text-[#00B884]" />
+          <h1 className="text-[20px] font-bold">Thanks — your response was sent</h1>
+          <button className="btn btn-secondary mt-5" onClick={() => (setAnswers({}), setState('idle'))}>
+            Send another response
+          </button>
+        </div>
+      </Shell>
+    );
+  const input = (f: PublicFormField) => {
+    const v = answers[f.key];
+    switch (f.type) {
+      case 'description':
+        return <textarea className="input min-h-[110px] py-2" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value)} />;
+      case 'dueDate':
+      case 'date':
+        return <input type="date" className="input" required={f.required} value={String(v ?? '').slice(0, 10)} onChange={(e) => set(f.key, e.target.value ? new Date(e.target.value + 'T17:00').toISOString() : '')} />;
+      case 'priority':
+        return (
+          <select className="input" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value ? Number(e.target.value) : null)}>
+            <option value="">—</option>
+            {PRIORITIES.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        );
+      case 'dropdown':
+        return (
+          <select className="input" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value || null)}>
+            <option value="">—</option>
+            {(f.options ?? []).map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        );
+      case 'checkbox':
+        return (
+          <label className="flex items-center gap-2 text-[14px]">
+            <input type="checkbox" className="h-4 w-4 accent-[#7b68ee]" checked={!!v} onChange={(e) => set(f.key, e.target.checked || null)} /> Yes
+          </label>
+        );
+      case 'number':
+      case 'currency':
+      case 'rating':
+        return <input type="number" className="input" required={f.required} value={v === undefined || v === null ? '' : String(v)} onChange={(e) => set(f.key, e.target.value === '' ? null : Number(e.target.value))} />;
+      case 'email':
+        return <input type="email" className="input" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value)} />;
+      case 'url':
+        return <input type="url" className="input" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value)} />;
+      default:
+        return <input className="input" required={f.required} value={String(v ?? '')} onChange={(e) => set(f.key, e.target.value)} />;
+    }
+  };
+  return (
+    <Shell workspace={def.workspace}>
+      <form onSubmit={submit} className="mx-auto max-w-[620px] space-y-4">
+        <div className="card p-6">
+          <h1 className="text-[24px] font-bold">{def.title || 'Form'}</h1>
+          {def.description && <p className="mt-2 text-[14px] whitespace-pre-wrap text-fg-muted">{def.description}</p>}
+        </div>
+        {def.fields.map((f) => (
+          <div key={f.key} className="card space-y-2 p-5">
+            <label className="block text-[14px] font-semibold">
+              {f.label}
+              {(f.required || f.key === 'name') && <span className="text-[#E44C4C]"> *</span>}
+            </label>
+            {f.help && <p className="text-xs text-fg-muted">{f.help}</p>}
+            {input(f)}
+          </div>
+        ))}
+        {error && <div className="rounded-lg bg-[#E44C4C]/10 p-3 text-[13px] text-[#c03030]">{error}</div>}
+        <button className="btn btn-primary h-10 px-6" disabled={state === 'sending'}>
+          {state === 'sending' ? 'Sending…' : 'Submit'}
+        </button>
+      </form>
+    </Shell>
+  );
+}

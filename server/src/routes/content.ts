@@ -54,7 +54,7 @@ router.post('/views', async (req, res) => {
       parentType: z.enum(parentKinds),
       parentId: z.string(),
       name: z.string().trim().min(1),
-      type: z.enum(['list', 'board', 'calendar', 'gantt', 'table', 'workload', 'activity']),
+      type: z.enum(['list', 'board', 'calendar', 'gantt', 'table', 'workload', 'activity', 'team', 'timeline', 'mindmap', 'form', 'embed']),
       config: z.record(z.unknown()).optional(),
     })
     .parse(req.body);

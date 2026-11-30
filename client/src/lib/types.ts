@@ -290,7 +290,7 @@ export interface TaskDetail extends Task {
   parent: { id: string; name: string; seq: number } | null;
 }
 
-export type GroupBy = 'status' | 'assignee' | 'priority' | 'dueDate' | 'tag' | 'list' | 'none';
+export type GroupBy = 'status' | 'assignee' | 'priority' | 'dueDate' | 'tag' | 'list' | 'none' | `cf:${string}`;
 export type SortField =
   | 'name'
   | 'dueDate'
@@ -300,7 +300,8 @@ export type SortField =
   | 'updatedAt'
   | 'status'
   | 'timeEstimate'
-  | 'points';
+  | 'points'
+  | `cf:${string}`;
 
 export interface FilterRule {
   id: string;
@@ -317,6 +318,8 @@ export interface ViewConfig {
   filters: FilterRule[];
   filterMatch: 'all' | 'any';
   sort: { field: SortField; dir: 'asc' | 'desc' } | null;
+  /** Secondary sort ("then by"). */
+  sort2?: { field: SortField; dir: 'asc' | 'desc' } | null;
   meMode?: boolean;
   calendarMode?: 'month' | 'week';
   ganttZoom?: 'day' | 'week' | 'month';
@@ -324,9 +327,10 @@ export interface ViewConfig {
   expandedGroups?: string[];
   showEmptyGroups?: boolean;
   showArchived?: boolean;
+  embedUrl?: string;
 }
 
-export type ViewType = 'list' | 'board' | 'calendar' | 'gantt' | 'table' | 'workload' | 'activity';
+export type ViewType = 'list' | 'board' | 'calendar' | 'gantt' | 'table' | 'workload' | 'activity' | 'team' | 'timeline' | 'mindmap' | 'form' | 'embed';
 export interface View {
   id: string;
   name: string;

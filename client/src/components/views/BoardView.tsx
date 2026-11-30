@@ -67,7 +67,7 @@ export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) 
     [all, visible, config.subtasks],
   );
   const groups = useMemo(
-    () => groupTasks(sortTasks(cards, config.sort), config.groupBy === 'none' ? 'status' : config.groupBy, ctx, { includeEmpty: false }),
+    () => groupTasks(sortTasks(cards, config.sort, config.sort2, ctx.fields), config.groupBy === 'none' ? 'status' : config.groupBy, ctx, { includeEmpty: false }),
     [cards, config.sort, config.groupBy, ctx],
   );
   const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);

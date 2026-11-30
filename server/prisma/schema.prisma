@@ -71,6 +71,7 @@ model Workspace {
   trash         TrashItem[]
   templates     Template[]
   automations   Automation[]
+  forms         Form[]
 }
 
 model WorkspaceMember {
@@ -698,4 +699,22 @@ model DocVersion {
   doc Doc @relation(fields: [docId], references: [id], onDelete: Cascade)
 
   @@index([docId, createdAt])
+}
+
+/// A Form view: public questions whose answers create tasks in a List.
+model Form {
+  id          String   @id @default(cuid())
+  workspaceId String
+  viewId      String   @unique
+  listId      String?
+  title       String   @default("")
+  description String   @default("")
+  fields      String   @default("[]") // JSON [{ key: 'name'|'description'|'dueDate'|'priority'|'cf:<id>', label, required, help? }]
+  active      Boolean  @default(true)
+  publicToken String?  @unique
+  submissions Int      @default(0)
+  creatorId   String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }

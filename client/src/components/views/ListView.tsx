@@ -73,6 +73,9 @@ export async function applyGroupDrop(task: Task, from: Group | undefined, to: Gr
     const user = patch.userId ? wd?.memberMap.get(patch.userId) : null;
     await taskActions.setAssignees(task, user ? [user] : []);
     if (order !== undefined) await taskActions.update(task, extra);
+  } else if (patch.kind === 'field') {
+    await taskActions.setField(task, patch.fieldId, patch.value);
+    if (order !== undefined) await taskActions.update(task, extra);
   } else if (patch.kind === 'patch') {
     await taskActions.update(task, { ...patch.patch, ...extra });
   } else if (order !== undefined) {
@@ -88,7 +91,7 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const { roots, children } = useMemo(() => arrangeSubtasks(all, visible, config.subtasks), [all, visible, config.subtasks]);
-  const groups = useMemo(() => groupTasks(sortTasks(roots, config.sort), config.groupBy, ctx), [roots, config.sort, config.groupBy, ctx]);
+  const groups = useMemo(() => groupTasks(sortTasks(roots, config.sort, config.sort2, ctx.fields), config.groupBy, ctx), [roots, config.sort, config.sort2, config.groupBy, ctx]);
   const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
   const shownGroups = groups.filter((g, i) => g.tasks.length || config.showEmptyGroups || (i === 0 && !visible.length));
   const columns = config.columns;

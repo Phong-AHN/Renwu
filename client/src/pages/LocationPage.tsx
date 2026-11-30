@@ -2,7 +2,7 @@ import { AutomationsModal } from '../components/library/Automations';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap } from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useTasks, useViews, useWorkspace } from '../lib/hooks';
@@ -20,6 +20,8 @@ import { CalendarView } from '../components/views/CalendarView';
 import { GanttView } from '../components/views/GanttView';
 import { TableView } from '../components/views/TableView';
 import { WorkloadView } from '../components/views/WorkloadView';
+import { ActivityView, EmbedView, MindMapView, TeamView, TimelineView } from '../components/views/MoreViews';
+import { FormView } from '../components/views/FormView';
 
 export const VIEW_TYPES: { type: ViewType; label: string; icon: React.ReactNode; hint: string }[] = [
   { type: 'list', label: 'List', icon: <ListIcon size={15} />, hint: 'Track tasks, bugs, people & more' },
@@ -28,6 +30,12 @@ export const VIEW_TYPES: { type: ViewType; label: string; icon: React.ReactNode;
   { type: 'gantt', label: 'Gantt', icon: <GanttChart size={15} />, hint: 'Plan dependencies & time' },
   { type: 'table', label: 'Table', icon: <Table2 size={15} />, hint: 'Structured spreadsheet view' },
   { type: 'workload', label: 'Workload', icon: <BarChart3 size={15} />, hint: "Visualize your team's capacity" },
+  { type: 'timeline', label: 'Timeline', icon: <AlignLeft size={15} />, hint: 'Who is doing what, when' },
+  { type: 'team', label: 'Team', icon: <UsersRound size={15} />, hint: 'Everyone’s work at a glance' },
+  { type: 'activity', label: 'Activity', icon: <Activity size={15} />, hint: 'Everything that happened here' },
+  { type: 'mindmap', label: 'Mind map', icon: <Network size={15} />, hint: 'Tasks and subtasks as a tree' },
+  { type: 'form', label: 'Form', icon: <ClipboardList size={15} />, hint: 'Collect requests as tasks' },
+  { type: 'embed', label: 'Embed', icon: <Globe size={15} />, hint: 'Any web page beside your tasks' },
 ];
 const viewIcon = (t: ViewType) => VIEW_TYPES.find((v) => v.type === t)?.icon ?? <Activity size={15} />;
 
@@ -268,7 +276,9 @@ export default function LocationPage({ type }: { type: LocationType }) {
 
       {view && config ? (
         <>
-          <ViewToolbar loc={loc} viewType={view.type} config={config} setConfig={setConfig} search={search} setSearch={setSearch} />
+          {!['activity', 'form', 'embed'].includes(view.type) && (
+            <ViewToolbar loc={loc} viewType={view.type} config={config} setConfig={setConfig} search={search} setSearch={setSearch} />
+          )}
           {config.showArchived && (
             <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[#F8AE00]/40 bg-[#F8AE00]/10 px-4 text-[13px] text-[#9a6c00] dark:text-[#f3c969]">
               <Archive size={14} /> Showing archived tasks — open a task's menu to unarchive it.
@@ -290,6 +300,18 @@ export default function LocationPage({ type }: { type: LocationType }) {
               <TableView loc={loc} all={all} visible={visible} config={config} setConfig={setConfig} ctx={ctx} />
             ) : view.type === 'workload' ? (
               <WorkloadView visible={visible} />
+            ) : view.type === 'timeline' ? (
+              <TimelineView visible={visible} />
+            ) : view.type === 'team' ? (
+              <TeamView visible={visible} />
+            ) : view.type === 'activity' ? (
+              <ActivityView loc={loc} />
+            ) : view.type === 'mindmap' ? (
+              <MindMapView loc={loc} all={all} visible={visible} />
+            ) : view.type === 'form' ? (
+              <FormView view={view} loc={loc} />
+            ) : view.type === 'embed' ? (
+              <EmbedView config={config} setConfig={setConfig} />
             ) : (
               <ListView loc={loc} all={all} visible={visible} config={config} setConfig={setConfig} ctx={ctx} />
             )}

@@ -19,7 +19,7 @@ const refresh = (taskId: string) => {
   queryClient.invalidateQueries({ queryKey: ['tasks'] });
 };
 
-function activityText(a: Activity) {
+export function activityText(a: Activity) {
   const d = a.data;
   switch (a.type) {
     case 'created':

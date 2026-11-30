@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import type { CustomField, FilterRule, Location, ViewConfig, ViewType } from '../../lib/types';
-import { COLUMN_DEFS, DATE_PRESETS, FILTER_FIELDS, GROUP_OPTIONS } from '../../lib/taskView';
+import { COLUMN_DEFS, DATE_PRESETS, FILTER_FIELDS, GROUP_OPTIONS, GROUPABLE_FIELD_TYPES } from '../../lib/taskView';
 import { PRIORITIES, cn, uid } from '../../lib/utils';
 import { MenuItem, Popover } from '../ui/Popover';
 import { Avatar } from '../ui/Avatar';
@@ -72,7 +72,7 @@ export function ViewToolbar({
   const activeFilters = config.filters.filter((f) => f.field).length;
   const supportsGroup = viewType === 'list' || viewType === 'board';
   const supportsColumns = viewType === 'list' || viewType === 'table';
-  const groupLabel = GROUP_OPTIONS.find((g) => g.id === config.groupBy)?.label ?? 'Status';
+  const groupLabel = GROUP_OPTIONS.find((g) => g.id === config.groupBy)?.label ?? fields.find((f) => `cf:${f.id}` === config.groupBy)?.name ?? 'Status';
   const assigneeFilter = config.filters.find((f) => f.field === 'assignee' && f.op === 'is');
   const quickAssignees: string[] = assigneeFilter?.value ?? [];
 
@@ -94,6 +94,14 @@ export function ViewToolbar({
                   {g.label}
                 </MenuItem>
               ))}
+              {fields.some((f) => GROUPABLE_FIELD_TYPES.includes(f.type)) && <div className="menu-label">Custom fields</div>}
+              {fields
+                .filter((f) => GROUPABLE_FIELD_TYPES.includes(f.type))
+                .map((f) => (
+                  <MenuItem key={f.id} onClick={() => (setConfig({ groupBy: `cf:${f.id}`, collapsedGroups: [] }), close())} right={config.groupBy === `cf:${f.id}` && <Check size={14} className="text-primary" />}>
+                    {f.name}
+                  </MenuItem>
+                ))}
             </div>
           )}
         >
@@ -128,7 +136,7 @@ export function ViewToolbar({
           <ToolbarButton icon={<ListTree size={13} />}>Subtasks</ToolbarButton>
         </Popover>
       )}
-      <Popover render={() => <SortMenu config={config} setConfig={setConfig} />}>
+      <Popover render={() => <SortMenu config={config} setConfig={setConfig} fields={fields} />}>
         <ToolbarButton icon={<ArrowDownUp size={13} />} active={!!config.sort}>
           {config.sort ? `Sort: ${config.sort.field.replace(/([A-Z])/g, ' $1').toLowerCase()}` : 'Sort'}
         </ToolbarButton>
@@ -203,7 +211,8 @@ export function ViewToolbar({
   );
 }
 
-function SortMenu({ config, setConfig }: { config: ViewConfig; setConfig: (p: Partial<ViewConfig>) => void }) {
+function SortMenu({ config, setConfig, fields = [] }: { config: ViewConfig; setConfig: (p: Partial<ViewConfig>) => void; fields?: CustomField[] }) {
+  const [level, setLevel] = useState<1 | 2>(1);
   const opts: { id: NonNullable<ViewConfig['sort']>['field']; label: string }[] = [
     { id: 'name', label: 'Task name' },
     { id: 'status', label: 'Status' },
@@ -214,26 +223,31 @@ function SortMenu({ config, setConfig }: { config: ViewConfig; setConfig: (p: Pa
     { id: 'updatedAt', label: 'Date updated' },
     { id: 'timeEstimate', label: 'Time estimate' },
     { id: 'points', label: 'Sprint points' },
+    ...fields.filter((f) => f.type !== 'url' && f.type !== 'email').map((f) => ({ id: `cf:${f.id}` as const, label: f.name })),
   ];
+  const key = level === 1 ? 'sort' : 'sort2';
+  const current = level === 1 ? config.sort : config.sort2;
   return (
-    <div className="menu w-[220px]">
-      <div className="menu-label">Sort by</div>
+    <div className="menu max-h-[420px] w-[240px] overflow-y-auto">
+      <div className="mb-1 flex gap-1 p-0.5">
+        {([1, 2] as const).map((l) => (
+          <button key={l} disabled={l === 2 && !config.sort} onClick={() => setLevel(l)} className={cn('flex-1 rounded-md py-1 text-xs disabled:opacity-40', level === l ? 'bg-primary-soft font-medium text-primary' : 'text-fg-muted hover:bg-hover')}>
+            {l === 1 ? 'Sort by' : 'Then by'}
+          </button>
+        ))}
+      </div>
       {opts.map((o) => (
         <MenuItem
           key={o.id}
-          onClick={() =>
-            setConfig({
-              sort: config.sort?.field === o.id ? { field: o.id, dir: config.sort.dir === 'asc' ? 'desc' : 'asc' } : { field: o.id, dir: 'asc' },
-            })
-          }
-          right={config.sort?.field === o.id && <span className="text-[11px] font-medium text-primary">{config.sort.dir === 'asc' ? '↑ Asc' : '↓ Desc'}</span>}
+          onClick={() => setConfig({ [key]: current?.field === o.id ? { field: o.id, dir: current.dir === 'asc' ? 'desc' : 'asc' } : { field: o.id, dir: 'asc' } })}
+          right={current?.field === o.id && <span className="text-[11px] font-medium text-primary">{current.dir === 'asc' ? '↑ Asc' : '↓ Desc'}</span>}
         >
           {o.label}
         </MenuItem>
       ))}
       <div className="menu-sep" />
-      <MenuItem icon={<X size={14} />} onClick={() => setConfig({ sort: null })}>
-        Manual order
+      <MenuItem icon={<X size={14} />} onClick={() => setConfig(level === 1 ? { sort: null, sort2: null } : { sort2: null })}>
+        {level === 1 ? 'Manual order' : 'No secondary sort'}
       </MenuItem>
     </div>
   );

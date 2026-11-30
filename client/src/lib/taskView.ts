@@ -139,44 +139,81 @@ export function filterTasks(tasks: Task[], config: ViewConfig, ctx: Pick<ViewCon
 
 /* ----------------------------- Sorting ----------------------------- */
 
-export function sortTasks(tasks: Task[], sort: ViewConfig['sort']) {
+type SortRule = NonNullable<ViewConfig['sort']>;
+
+/** Sortable value of a custom field (dropdowns sort by option order). */
+function fieldSortValue(t: Task, f: CustomField | undefined): number | string | null {
+  if (!f) return null;
+  const v = t.fields[f.id];
+  if (v === null || v === undefined || v === '') return null;
+  switch (f.type) {
+    case 'dropdown':
+      return (f.config.options ?? []).findIndex((o) => o.id === v);
+    case 'labels':
+      return Array.isArray(v) && v.length ? Math.min(...v.map((id) => (f.config.options ?? []).findIndex((o) => o.id === id))) : null;
+    case 'date':
+      return new Date(String(v)).getTime();
+    case 'checkbox':
+      return v ? 1 : 0;
+    case 'number':
+    case 'currency':
+    case 'rating':
+    case 'progress':
+      return Number(v);
+    default:
+      return String(v).toLowerCase();
+  }
+}
+
+export function sortTasks(tasks: Task[], sort: ViewConfig['sort'], sort2?: ViewConfig['sort2'], fields: CustomField[] = []) {
   const copy = [...tasks];
   if (!sort) return copy.sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
-  const dir = sort.dir === 'desc' ? -1 : 1;
-  const nullsLast = (a: number | null, b: number | null) => {
-    if (a === null && b === null) return 0;
-    if (a === null) return 1;
-    if (b === null) return -1;
-    return (a - b) * dir;
-  };
   const ts = (s: string | null) => (s ? new Date(s).getTime() : null);
-  return copy.sort((a, b) => {
-    switch (sort.field) {
-      case 'name':
-        return a.name.localeCompare(b.name) * dir;
-      case 'dueDate':
-        return nullsLast(ts(a.dueDate), ts(b.dueDate));
-      case 'startDate':
-        return nullsLast(ts(a.startDate), ts(b.startDate));
-      case 'priority':
-        return nullsLast(a.priority, b.priority);
-      case 'createdAt':
-        return nullsLast(ts(a.createdAt), ts(b.createdAt));
-      case 'updatedAt':
-        return nullsLast(ts(a.updatedAt), ts(b.updatedAt));
-      case 'timeEstimate':
-        return nullsLast(a.timeEstimate, b.timeEstimate);
-      case 'points':
-        return nullsLast(a.points, b.points);
-      case 'status':
-        return (
-          (STATUS_TYPE_ORDER[a.status.type] - STATUS_TYPE_ORDER[b.status.type] || a.status.order - b.status.order) * dir
-        );
-      default:
-        return 0;
-    }
-  });
+  const cmp = (rule: SortRule) => {
+    const dir = rule.dir === 'desc' ? -1 : 1;
+    const nullsLast = (a: number | string | null, b: number | string | null) => {
+      if (a === null && b === null) return 0;
+      if (a === null) return 1;
+      if (b === null) return -1;
+      if (typeof a === 'string' || typeof b === 'string') return String(a).localeCompare(String(b)) * dir;
+      return (a - b) * dir;
+    };
+    return (a: Task, b: Task): number => {
+      if (rule.field.startsWith('cf:')) {
+        const f = fields.find((x) => x.id === rule.field.slice(3));
+        return nullsLast(fieldSortValue(a, f), fieldSortValue(b, f));
+      }
+      switch (rule.field) {
+        case 'name':
+          return a.name.localeCompare(b.name) * dir;
+        case 'dueDate':
+          return nullsLast(ts(a.dueDate), ts(b.dueDate));
+        case 'startDate':
+          return nullsLast(ts(a.startDate), ts(b.startDate));
+        case 'priority':
+          return nullsLast(a.priority, b.priority);
+        case 'createdAt':
+          return nullsLast(ts(a.createdAt), ts(b.createdAt));
+        case 'updatedAt':
+          return nullsLast(ts(a.updatedAt), ts(b.updatedAt));
+        case 'timeEstimate':
+          return nullsLast(a.timeEstimate, b.timeEstimate);
+        case 'points':
+          return nullsLast(a.points, b.points);
+        case 'status':
+          return (STATUS_TYPE_ORDER[a.status.type] - STATUS_TYPE_ORDER[b.status.type] || a.status.order - b.status.order) * dir;
+        default:
+          return 0;
+      }
+    };
+  };
+  const first = cmp(sort);
+  const second = sort2 ? cmp(sort2) : null;
+  return copy.sort((a, b) => first(a, b) || (second ? second(a, b) : 0) || a.order - b.order);
 }
+
+/** Custom field types that make sense as groups (Board columns / List sections). */
+export const GROUPABLE_FIELD_TYPES = ['dropdown', 'labels', 'checkbox', 'rating'];
 
 /* ----------------------------- Grouping ----------------------------- */
 
@@ -262,10 +299,42 @@ export function groupTasks(tasks: Task[], groupBy: GroupBy, ctx: ViewContext, op
       }
       break;
     }
-    default:
+    default: {
+      if (groupBy.startsWith('cf:')) {
+        const f = ctx.fields.find((x) => x.id === groupBy.slice(3));
+        if (f) {
+          groupByField(f, tasks, push, opts);
+          break;
+        }
+      }
       groups.push({ key: 'all', label: 'All tasks', color: '#7B68EE', value: null, kind: 'none', tasks });
+    }
   }
   return groups;
+}
+
+function groupByField(f: CustomField, tasks: Task[], push: (g: Omit<Group, 'tasks' | 'kind'>, match: (t: Task) => boolean) => void, _opts: { includeEmpty?: boolean }) {
+  const key = (v: string) => `cf:${f.id}:${v}`;
+  const val = (t: Task) => t.fields[f.id];
+  switch (f.type) {
+    case 'dropdown':
+      for (const o of f.config.options ?? []) push({ key: key(o.id), label: o.name, color: o.color, value: o.id }, (t) => val(t) === o.id);
+      break;
+    case 'labels':
+      for (const o of f.config.options ?? []) push({ key: key(o.id), label: o.name, color: o.color, value: o.id }, (t) => Array.isArray(val(t)) && (val(t) as string[]).includes(o.id));
+      break;
+    case 'checkbox':
+      push({ key: key('yes'), label: `${f.name}: yes`, color: '#00B884', value: true }, (t) => !!val(t));
+      push({ key: key('no'), label: `${f.name}: no`, color: '#87909E', value: null }, (t) => !val(t));
+      return;
+    case 'rating':
+      for (let i = f.config.max ?? 5; i >= 1; i--) push({ key: key(String(i)), label: '★'.repeat(i), color: '#F8AE00', value: i }, (t) => Number(val(t)) === i);
+      break;
+  }
+  push({ key: key('none'), label: `No ${f.name}`, color: '#87909E', value: null }, (t) => {
+    const v = val(t);
+    return v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+  });
 }
 
 /** Patch to apply when a task is dropped into a group. null = not allowed. */
@@ -291,6 +360,13 @@ export function groupDropPatch(group: Group, task: Task, statusesForList: (listI
       return { kind: 'patch' as const, patch: { dueDate: d.toISOString() } };
     }
     default:
+      if (String(group.kind).startsWith('cf:')) {
+        const fieldId = String(group.kind).slice(3);
+        // Labels can hold several values; dropping only makes sense for single-value fields.
+        if (String(group.key).startsWith(`cf:${fieldId}:`) && !Array.isArray(task.fields[fieldId]))
+          return { kind: 'field' as const, fieldId, value: group.value };
+        return null;
+      }
       return { kind: 'none' as const };
   }
 }
@@ -316,6 +392,8 @@ export function groupCreateDefaults(group: Group) {
       return { dueDate: d.toISOString() };
     }
     default:
+      if (String(group.kind).startsWith('cf:') && group.value !== null && group.value !== undefined)
+        return { fields: { [String(group.kind).slice(3)]: Array.isArray(group.value) ? group.value : group.value } };
       return {};
   }
 }
