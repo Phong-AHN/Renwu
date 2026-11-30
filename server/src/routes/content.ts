@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { trashDoc } from '../lib/trash.js';
 import { snapshotDocVersion } from './sharing.js';
+import { resetCollab } from '../lib/collab.js';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, toDate, notFound } from '../lib/core.js';
 import { authorize, requireMember, workspaceOf, docScope } from '../lib/access.js';
@@ -241,6 +242,7 @@ router.get('/docs/:id', async (req, res) => {
   await authorize(req.userId, 'doc', req.params.id);
   const doc = await prisma.doc.findUnique({
     where: { id: req.params.id },
+    omit: { ydoc: true },
     include: {
       creator: { select: userSelect },
       space: { select: { id: true, name: true, color: true } },
@@ -266,7 +268,9 @@ router.patch('/docs/:id', async (req, res) => {
     .parse(req.body);
   if (body.parentId === req.params.id) throw badRequest('A page cannot be its own parent');
   if (body.content !== undefined || body.title !== undefined) await snapshotDocVersion(req.params.id, req.userId);
-  const doc = await prisma.doc.update({ where: { id: req.params.id }, data: body });
+  const doc = await prisma.doc.update({ where: { id: req.params.id }, data: body, omit: { ydoc: true } });
+  // Live editors save with x-renwu-collab; any other content write replaces the shared state.
+  if (body.content !== undefined && !req.header('x-renwu-collab')) await resetCollab('doc', doc.id);
   const keys = [['docs', workspaceId]];
   if (body.content !== undefined || body.title !== undefined) keys.push(['doc', doc.id]);
   invalidate(workspaceId, keys, req.socketId);

@@ -4,6 +4,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import type { Emitter } from '@socket.io/redis-emitter';
 import { prisma, verifyToken } from './core.js';
 import { createRedis, hasRedis } from './redis.js';
+import { attachCollab } from './collab.js';
 
 /**
  * Events go out through the Socket.IO server in the web process, or through a Redis
@@ -42,6 +43,7 @@ export function initRealtime(server: HttpServer) {
 
   io.on('connection', async (socket) => {
     const userId = socket.data.userId as string;
+    attachCollab(io!, socket, userId);
     socket.join(`user:${userId}`);
     const memberships = await prisma.workspaceMember.findMany({ where: { userId }, select: { workspaceId: true } });
     for (const m of memberships) socket.join(`ws:${m.workspaceId}`);

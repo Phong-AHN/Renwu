@@ -22,8 +22,8 @@ export class ApiError extends Error {
 
 let socket: Socket | null = null;
 
-async function request<T>(method: string, url: string, body?: unknown, isForm = false): Promise<T> {
-  const headers: Record<string, string> = {};
+async function request<T>(method: string, url: string, body?: unknown, isForm = false, extra: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { ...extra };
   const token = useAuth.getState().token;
   if (token) headers.Authorization = `Bearer ${token}`;
   if (socket?.id) headers['x-socket-id'] = socket.id;
@@ -44,7 +44,7 @@ async function request<T>(method: string, url: string, body?: unknown, isForm = 
 export const api = {
   get: <T>(url: string) => request<T>('GET', url),
   post: <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
-  patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
+  patch: <T>(url: string, body: unknown, headers?: Record<string, string>) => request<T>('PATCH', url, body, false, headers),
   put: <T>(url: string, body: unknown) => request<T>('PUT', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
   upload: <T>(url: string, file: File) => {

@@ -80,6 +80,7 @@ model Workspace {
   automations   Automation[]
   forms         Form[]
   webhooks      Webhook[]
+  whiteboards   Whiteboard[]
 }
 
 model WorkspaceMember {
@@ -433,6 +434,7 @@ model Doc {
   updatedAt   DateTime @updatedAt
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
   publicToken String?  @unique // set when the Doc is shared publicly (read-only link)
+  ydoc        Bytes? // Yjs state for realtime co-editing (HTML `content` stays the readable copy)
 
   workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   space     Space?       @relation(fields: [spaceId], references: [id], onDelete: SetNull)
@@ -792,6 +794,24 @@ model Webhook {
   failures    Int       @default(0)
   creatorId   String
   createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// Free-form canvas (sticky notes, shapes, text, arrows, drawings) edited together in realtime.
+model Whiteboard {
+  id          String   @id @default(cuid())
+  workspaceId String
+  spaceId     String?
+  name        String   @default("Untitled whiteboard")
+  ydoc        Bytes? // Yjs state: Y.Map "elements" of id → element
+  preview     String   @default("[]") // JSON snapshot of elements (for listings / thumbnails)
+  creatorId   String
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 

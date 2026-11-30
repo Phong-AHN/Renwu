@@ -23,6 +23,7 @@ import {
   Users,
   User as UserIcon,
   Hash,
+  Presentation,
 } from 'lucide-react';
 import { api, queryClient } from '../../lib/api';
 import { useMe, useWorkspace } from '../../lib/hooks';
@@ -152,6 +153,9 @@ export function Topbar() {
             <div className="menu-sep" />
             <MenuItem icon={<LayoutDashboard size={15} />} onClick={() => (close(), navigate('/dashboards?new=1'))}>
               Dashboard
+            </MenuItem>
+            <MenuItem icon={<Presentation size={15} />} onClick={() => (close(), navigate('/whiteboards?new=1'))}>
+              Whiteboard
             </MenuItem>
             <MenuItem icon={<Target size={15} />} onClick={() => (close(), navigate('/goals?new=1'))}>
               Goal

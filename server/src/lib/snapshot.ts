@@ -125,7 +125,7 @@ export async function snapshotSpace(spaceId: string): Promise<SpaceSnap> {
 }
 
 export async function snapshotDoc(docId: string): Promise<DocSnap> {
-  const doc = await prisma.doc.findUnique({ where: { id: docId } });
+  const doc = await prisma.doc.findUnique({ where: { id: docId }, omit: { ydoc: true } }).then((d) => (d ? { ...d, ydoc: null } : null));
   if (!doc) throw badRequest('Doc not found');
   const [comments, pages] = await Promise.all([
     prisma.comment.findMany({ where: { docId } }),

@@ -12,6 +12,8 @@ const InboxPage = lazy(() => import('./pages/Inbox'));
 const TaskPage = lazy(() => import('./pages/TaskPage'));
 const DocsPage = lazy(() => import('./pages/Docs'));
 const DocPage = lazy(() => import('./pages/DocPage'));
+const WhiteboardsPage = lazy(() => import('./pages/Whiteboards'));
+const WhiteboardPage = lazy(() => import('./pages/WhiteboardPage'));
 const DashboardsPage = lazy(() => import('./pages/Dashboards'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const GoalsPage = lazy(() => import('./pages/Goals'));
@@ -57,6 +59,8 @@ export default function App() {
           <Route path="t/:taskId" element={<TaskPage />} />
           <Route path="docs" element={<DocsPage />} />
           <Route path="docs/:id" element={<DocPage />} />
+          <Route path="whiteboards" element={<WhiteboardsPage />} />
+          <Route path="whiteboards/:id" element={<WhiteboardPage />} />
           <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="dashboards/:id" element={<DashboardPage />} />
           <Route path="goals" element={<GoalsPage />} />

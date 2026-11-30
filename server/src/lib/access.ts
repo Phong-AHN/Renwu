@@ -22,7 +22,8 @@ export type EntityKind =
   | 'view'
   | 'tag'
   | 'customField'
-  | 'status';
+  | 'status'
+  | 'whiteboard';
 
 /** Resolve the workspace an entity belongs to (throws 404 if missing). */
 export async function workspaceOf(kind: EntityKind, id: string): Promise<string> {
@@ -107,6 +108,9 @@ export async function workspaceOf(kind: EntityKind, id: string): Promise<string>
       break;
     case 'customField':
       ws = (await prisma.customField.findUnique({ where: { id }, select: { workspaceId: true } }))?.workspaceId;
+      break;
+    case 'whiteboard':
+      ws = (await prisma.whiteboard.findUnique({ where: { id }, select: { workspaceId: true } }))?.workspaceId;
       break;
     case 'status': {
       const s = await prisma.status.findUnique({
@@ -194,6 +198,8 @@ async function spaceOf(kind: EntityKind, id: string): Promise<string | null | un
     }
     case 'doc':
       return (await prisma.doc.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId ?? null;
+    case 'whiteboard':
+      return (await prisma.whiteboard.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId ?? null;
     case 'customField':
       return (await prisma.customField.findUnique({ where: { id }, select: { spaceId: true } }))?.spaceId ?? undefined;
     case 'view': {

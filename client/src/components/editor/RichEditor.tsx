@@ -17,6 +17,9 @@ import TextStyle from '@tiptap/extension-text-style';
 import { Color } from '@tiptap/extension-color';
 import Youtube from '@tiptap/extension-youtube';
 import { insertImages } from './media';
+import Collaboration from '@tiptap/extension-collaboration';
+import CollaborationCursor from '@tiptap/extension-collaboration-cursor';
+import type { CollabProvider } from '../../lib/collab';
 import { Baseline, Bold, Code, Highlighter, Italic, Link2, List, ListOrdered, Strikethrough, Underline as UnderlineIcon, CheckSquare, Heading2 } from 'lucide-react';
 import { SlashCommand, MentionList, popupRenderer } from './suggestion';
 import { getWorkspaceData } from '../../lib/hooks';
@@ -35,6 +38,8 @@ export interface RichEditorProps {
   className?: string;
   compact?: boolean;
   editorRef?: (editor: Editor | null) => void;
+  /** Realtime co-editing: content comes from the shared Yjs document instead of `value`. */
+  collab?: { provider: CollabProvider; user: { name: string; color: string }; seed?: string };
 }
 
 export function RichEditor({
@@ -50,6 +55,7 @@ export function RichEditor({
   className,
   compact,
   editorRef,
+  collab,
 }: RichEditorProps) {
   const cb = useRef({ onChange, onBlur, onSubmit });
   cb.current = { onChange, onBlur, onSubmit };
@@ -60,7 +66,11 @@ export function RichEditor({
 
   const extensions = useMemo(
     () => [
-      StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+      // Yjs keeps its own undo history in collaborative mode.
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, ...(collab ? { history: false } : {}) }),
+      ...(collab
+        ? [Collaboration.configure({ document: collab.provider.doc }), CollaborationCursor.configure({ provider: collab.provider, user: collab.user })]
+        : []),
       Placeholder.configure({ placeholder, showOnlyWhenEditable: true }),
       Link.configure({ openOnClick: !editable, autolink: true, HTMLAttributes: { target: '_blank', rel: 'noreferrer' } }),
       Underline,
@@ -101,7 +111,7 @@ export function RichEditor({
 
   const editor = useEditor({
     extensions,
-    content: value || '',
+    content: collab ? undefined : value || '',
     editable,
     autofocus: autofocus ? 'end' : false,
     editorProps: {
@@ -129,6 +139,8 @@ export function RichEditor({
       },
     },
     onCreate: ({ editor }) => {
+      // First editor of an empty shared Doc seeds it from the saved HTML.
+      if (collab?.seed) editor.commands.setContent(collab.seed);
       baseline.current = editor.getHTML();
       touched.current = false;
     },
@@ -160,7 +172,7 @@ export function RichEditor({
 
   // Sync external value changes (e.g. realtime) when the user isn't typing.
   useEffect(() => {
-    if (!editor || editor.isFocused) return;
+    if (!editor || editor.isFocused || collab) return;
     if ((value || '') !== editor.getHTML() && !(value === '' && editor.isEmpty)) {
       editor.commands.setContent(value || '', false);
       baseline.current = editor.getHTML();
@@ -173,8 +185,10 @@ export function RichEditor({
   }, [editable, editor]);
 
   if (!editor) return null;
+  // One wrapper element: TipTap's BubbleMenu detaches its own node, so React must only ever
+  // remove this wrapper (not the menu) when the editor unmounts inside a parent that stays.
   return (
-    <>
+    <div className="rich-root">
       {editable && (
         <BubbleMenu editor={editor} tippyOptions={{ duration: 120, zIndex: 60 }} className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-pop">
           <FmtBtn on={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} icon={<Bold size={14} />} />
@@ -211,7 +225,7 @@ export function RichEditor({
         </BubbleMenu>
       )}
       <EditorContent editor={editor} />
-    </>
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ import { authorize, requireMember } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 import { UPLOAD_DIR } from '../lib/uploads.js';
 import { mentionIds, notifyUsers, htmlToText } from '../lib/tasks.js';
+import { resetCollab } from '../lib/collab.js';
 
 const router = Router();
 export const publicRouter = Router();
@@ -75,6 +76,7 @@ router.post('/docs/:id/versions/:vid/restore', async (req, res) => {
   if (!v) throw notFound('Version');
   await snapshotDocVersion(req.params.id, req.userId, true); // the current state stays restorable
   const doc = await prisma.doc.update({ where: { id: req.params.id }, data: { title: v.title, content: v.content } });
+  await resetCollab('doc', doc.id);
   invalidate(workspaceId, [['doc', doc.id], ['docs', workspaceId], ['doc-versions', doc.id]], req.socketId);
   res.json(doc);
 });

@@ -34,6 +34,7 @@ import {
   Share2,
   LayoutTemplate,
   Zap,
+  Presentation,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useWorkspace, useWorkspaces } from '../../lib/hooks';
@@ -81,6 +82,7 @@ export function Sidebar({ drawer }: { drawer?: boolean } = {}) {
     ...(FEATURES.chat ? [{ to: '/chat', icon: <MessageCircle size={16} />, label: 'Chat', member: true }] : []),
     { to: '/docs', icon: <FileText size={16} />, label: 'Docs' },
     { to: '/dashboards', icon: <LayoutDashboard size={16} />, label: 'Dashboards', member: true },
+    { to: '/whiteboards', icon: <Presentation size={16} />, label: 'Whiteboards', member: true },
     { to: '/goals', icon: <Target size={16} />, label: 'Goals', member: true },
     { to: '/timesheets', icon: <Clock size={16} />, label: 'Timesheets' },
     { to: '/trash', icon: <Trash2 size={16} />, label: 'Trash', member: true },

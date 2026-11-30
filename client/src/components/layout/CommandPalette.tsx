@@ -19,6 +19,7 @@ import {
   Sun,
   Target,
   History,
+  Presentation,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useWorkspace } from '../../lib/hooks';
@@ -81,6 +82,7 @@ export function CommandPalette() {
       ...(FEATURES.chat ? [{ id: 'nav-chat', section: 'Navigation', icon: <MessageCircle size={15} />, label: 'Chat', run: go('/chat') }] : []),
       { id: 'nav-docs', section: 'Navigation', icon: <FileText size={15} />, label: 'Docs', run: go('/docs') },
       { id: 'nav-dash', section: 'Navigation', icon: <LayoutDashboard size={15} />, label: 'Dashboards', run: go('/dashboards') },
+      { id: 'nav-wb', section: 'Navigation', icon: <Presentation size={15} />, label: 'Whiteboards', run: go('/whiteboards') },
       { id: 'nav-goals', section: 'Navigation', icon: <Target size={15} />, label: 'Goals', run: go('/goals') },
       { id: 'nav-time', section: 'Navigation', icon: <Clock size={15} />, label: 'Timesheets', run: go('/timesheets') },
       { id: 'nav-settings', section: 'Navigation', icon: <Settings size={15} />, label: 'Settings', run: go('/settings/profile') },

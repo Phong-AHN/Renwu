@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronRight, FileText, Link2, MoreHorizontal, Plus, Star, Trash2, Check, Loader2, LayoutTemplate, Globe, History, MessageSquare } from 'lucide-react';
 import { api, queryClient } from '../lib/api';
-import { useWorkspace } from '../lib/hooks';
+import { useWorkspace, useMe } from '../lib/hooks';
 import type { Doc, DocSummary } from '../lib/types';
 import { cn, copyToClipboard, fullDate, timeAgo } from '../lib/utils';
 import { useUI } from '../store/ui';
@@ -16,6 +16,7 @@ import { DocComments, DocHistoryModal, PublicLinkPanel } from '../components/lib
 import { PageLoader, SpaceIcon } from '../components/ui/misc';
 import { confirmDialog } from '../components/ui/Modal';
 import { createDoc, useDocs } from '../lib/docs';
+import { CollabProvider } from '../lib/collab';
 
 const ICONS = ['📄', '📘', '📗', '📕', '📝', '🚀', '🎨', '⚡', '✅', '💡', '📊', '🧰', '🗂️', '🎯', '📣', '🔒'];
 
@@ -32,6 +33,38 @@ export default function DocPage() {
   const [showComments, setShowComments] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastContent = useRef<string>('');
+  const me = useMe();
+  // Realtime co-editing session for this Doc (recreated when the server resets the shared state).
+  const [live, setLive] = useState<{ provider: CollabProvider; init: boolean; gen: number } | null>(null);
+  const [peers, setPeers] = useState<ReturnType<CollabProvider['peers']>>([]);
+  const [gen, setGen] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    const provider = new CollabProvider('doc', id);
+    provider.awareness.setLocalStateField('user', { name: me.name, color: me.color, id: me.id });
+    // Awareness fires while the editor is being created — update presence after that render.
+    const onPeers = () => setTimeout(() => setPeers(provider.peers()), 0);
+    provider.awareness.on('change', onPeers);
+    provider.onSynced = async (init) => {
+      // Seed from the freshest saved HTML.
+      if (init) await queryClient.refetchQueries({ queryKey: ['doc', id] });
+      setLive({ provider, init, gen });
+      onPeers();
+    };
+    provider.onReset = () => {
+      // Unmount the editor first, then start a fresh session.
+      setLive(null);
+      queryClient.invalidateQueries({ queryKey: ['doc', id] });
+      setTimeout(() => setGen((g) => g + 1), 0);
+    };
+    return () => {
+      provider.awareness.off('change', onPeers);
+      setLive(null);
+      setPeers([]);
+      // Destroy after React has removed the editor that is bound to this Y.Doc.
+      setTimeout(() => provider.destroy(), 0);
+    };
+  }, [id, gen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (doc) {
@@ -54,7 +87,8 @@ export default function DocPage() {
   const save = async (patch: Partial<Doc>) => {
     setSaving('saving');
     try {
-      await api.patch(`/docs/${id}`, patch);
+      // Content saved by a live editor must not reset the shared state on the server.
+      await api.patch(`/docs/${id}`, patch, 'content' in patch ? { 'x-renwu-collab': '1' } : undefined);
       queryClient.setQueryData<Doc>(['doc', id], (old) => (old ? { ...old, ...patch, updatedAt: new Date().toISOString() } : old));
       queryClient.invalidateQueries({ queryKey: ['docs'] });
       setSaving('saved');
@@ -148,6 +182,15 @@ export default function DocPage() {
               `Edited ${timeAgo(doc.updatedAt)}`
             )}
           </span>
+          {peers.length > 1 && (
+            <div className="flex -space-x-1.5" title={`${peers.length} people editing`}>
+              {peers.slice(0, 5).map((p) => (
+                <span key={p.clientId} className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-app text-[10px] font-bold text-white" style={{ background: p.color ?? '#7B68EE' }} title={p.name}>
+                  {(p.name ?? '?').slice(0, 1).toUpperCase()}
+                </span>
+              ))}
+            </div>
+          )}
           <Popover placement="bottom-end" render={() => <PublicLinkPanel kind="docs" id={doc.id} token={doc.publicToken} />}>
             <button className="btn btn-ghost btn-sm" title="Share">
               <Globe size={14} className={doc.publicToken ? 'text-[#00B884]' : ''} /> Share
@@ -231,7 +274,18 @@ export default function DocPage() {
               <span>·</span>
               <span title={fullDate(doc.updatedAt)}>Last updated {timeAgo(doc.updatedAt)}</span>
             </div>
-            <RichEditor key={doc.id} value={doc.content} onChange={queueContent} placeholder="Start writing, or type '/' for blocks…" className="min-h-[300px] text-[15px]" />
+            {live ? (
+              <RichEditor
+                key={`${doc.id}:${live.gen}`}
+                value=""
+                collab={{ provider: live.provider, user: { name: me.name, color: me.color }, seed: live.init ? doc.content : undefined }}
+                onChange={queueContent}
+                placeholder="Start writing, or type '/' for blocks…"
+                className="min-h-[300px] text-[15px]"
+              />
+            ) : (
+              <div className="min-h-[300px] text-[13px] text-fg-faint">Connecting…</div>
+            )}
           </div>
         </div>
         {showComments && <DocComments docId={doc.id} onClose={() => setShowComments(false)} />}
