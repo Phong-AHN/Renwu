@@ -176,3 +176,23 @@ export function readableTextColor(hex: string) {
 export function copyToClipboard(text: string) {
   return navigator.clipboard?.writeText(text);
 }
+
+/** A Location field value: `{ address, lat, lng }` (older values are plain address text). */
+export interface GeoValue {
+  address: string;
+  lat?: number;
+  lng?: number;
+}
+export function locationValue(v: unknown): GeoValue | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'object' || Array.isArray(v)) return { address: String(v) };
+  const o = v as Record<string, unknown>;
+  const lat = Number(o.lat);
+  const lng = Number(o.lng);
+  const pinned = o.lat !== null && o.lat !== undefined && o.lng !== null && o.lng !== undefined && Number.isFinite(lat) && Number.isFinite(lng);
+  const address = String(o.address ?? '').trim();
+  if (!address && !pinned) return null;
+  return { address: address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`, ...(pinned ? { lat, lng } : {}) };
+}
+/** Text of any field value for search, filters, sorting and CSV. */
+export const fieldText = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) && 'address' in v ? String((v as GeoValue).address) : String(v));

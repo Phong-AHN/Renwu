@@ -2,16 +2,16 @@ import { downloadCsv } from '../lib/csv';
 import { format } from 'date-fns';
 import { AutomationsModal } from '../components/library/Automations';
 import { CsvImportModal } from '../components/views/CsvImport';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe, Download, Upload } from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe, Download, Upload, Map as MapIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useTasks, useViews, useWorkspace } from '../lib/hooks';
 import type { Location, LocationType, View, ViewConfig, ViewType, Task } from '../lib/types';
 import { filterTasks, type ViewContext } from '../lib/taskView';
-import { cn, isDone, customId } from '../lib/utils';
+import { cn, isDone, customId, fieldText } from '../lib/utils';
 import { useUI } from '../store/ui';
 import { MenuItem, Popover } from '../components/ui/Popover';
 import { EmptyState, PageLoader, SpaceIcon } from '../components/ui/misc';
@@ -25,6 +25,8 @@ import { TableView } from '../components/views/TableView';
 import { WorkloadView } from '../components/views/WorkloadView';
 import { ActivityView, EmbedView, MindMapView, TeamView, TimelineView } from '../components/views/MoreViews';
 import { FormView } from '../components/views/FormView';
+// Leaflet is only loaded when a Map view is opened.
+const MapView = lazy(() => import('../components/views/MapView'));
 
 export const VIEW_TYPES: { type: ViewType; label: string; icon: React.ReactNode; hint: string }[] = [
   { type: 'list', label: 'List', icon: <ListIcon size={15} />, hint: 'Track tasks, bugs, people & more' },
@@ -39,6 +41,7 @@ export const VIEW_TYPES: { type: ViewType; label: string; icon: React.ReactNode;
   { type: 'mindmap', label: 'Mind map', icon: <Network size={15} />, hint: 'Tasks and subtasks as a tree' },
   { type: 'form', label: 'Form', icon: <ClipboardList size={15} />, hint: 'Collect requests as tasks' },
   { type: 'embed', label: 'Embed', icon: <Globe size={15} />, hint: 'Any web page beside your tasks' },
+  { type: 'map', label: 'Map', icon: <MapIcon size={15} />, hint: 'Tasks pinned by their Location' },
 ];
 const viewIcon = (t: ViewType) => VIEW_TYPES.find((v) => v.type === t)?.icon ?? <Activity size={15} />;
 
@@ -119,7 +122,7 @@ export default function LocationPage({ type }: { type: LocationType }) {
     const header = ['ID', 'Name', 'Status', 'Priority', 'Assignees', 'Start date', 'Due date', 'Tags', 'List', 'Time estimate (min)', 'Time tracked (h)', 'Sprint points', 'Parent', 'Created', ...fieldsHere.map((f) => f.name)];
     const prio = ['', 'Urgent', 'High', 'Normal', 'Low'];
     const fmtField = (f: (typeof fieldsHere)[number], v: unknown) =>
-      v === null || v === undefined ? '' : f.type === 'dropdown' ? (f.config.options ?? []).find((o) => o.id === v)?.name ?? '' : f.type === 'labels' && Array.isArray(v) ? v.map((x) => (f.config.options ?? []).find((o) => o.id === x)?.name ?? x).join(', ') : Array.isArray(v) ? v.join(', ') : String(v);
+      v === null || v === undefined ? '' : f.type === 'dropdown' ? (f.config.options ?? []).find((o) => o.id === v)?.name ?? '' : f.type === 'labels' && Array.isArray(v) ? v.map((x) => (f.config.options ?? []).find((o) => o.id === x)?.name ?? x).join(', ') : Array.isArray(v) ? v.join(', ') : fieldText(v);
     downloadCsv(`${wd.locationName(loc).name}.csv`, [
       header,
       ...rows.map((t) => [
@@ -357,6 +360,10 @@ export default function LocationPage({ type }: { type: LocationType }) {
               <FormView view={view} loc={loc} />
             ) : view.type === 'embed' ? (
               <EmbedView config={config} setConfig={setConfig} />
+            ) : view.type === 'map' ? (
+              <Suspense fallback={<PageLoader />}>
+                <MapView loc={loc} visible={visible} config={config} setConfig={setConfig} />
+              </Suspense>
             ) : (
               <ListView loc={loc} all={all} visible={visible} config={config} setConfig={setConfig} ctx={ctx} />
             )}

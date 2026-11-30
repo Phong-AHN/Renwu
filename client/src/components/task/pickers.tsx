@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useWorkspace, getWorkspaceData } from '../../lib/hooks';
 import type { CustomField, FieldOption, Member, Status, Tag } from '../../lib/types';
-import { PALETTE, PRIORITIES, cn, formatMoney } from '../../lib/utils';
+import { PALETTE, PRIORITIES, cn, fieldText, formatMoney, locationValue } from '../../lib/utils';
+import { LocationEditor } from './LocationEditor';
 import { Avatar, AvatarGroup } from '../ui/Avatar';
 import { PriorityFlag, StatusDot, TagChip, SpaceIcon } from '../ui/misc';
 import { DatePicker } from '../ui/DatePicker';
@@ -269,12 +270,23 @@ export function fieldDisplay(field: CustomField, value: unknown): ReactNode {
           {String(value)}
         </a>
       );
-    case 'location':
+    case 'location': {
+      const g = locationValue(value);
+      if (!g) return null;
+      const query = g.lat !== undefined ? `${g.lat},${g.lng}` : g.address;
       return (
-        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(value))}`} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-1 truncate hover:underline" onClick={(e) => e.stopPropagation()}>
-          <MapPin size={12} className="shrink-0 text-[#E44C4C]" /> <span className="truncate">{String(value)}</span>
+        <a
+          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`}
+          target="_blank"
+          rel="noreferrer"
+          title={g.address}
+          className="flex min-w-0 items-center gap-1 truncate hover:underline"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <MapPin size={12} className={cn('shrink-0', g.lat !== undefined ? 'text-[#E44C4C]' : 'text-fg-faint')} /> <span className="truncate">{g.address}</span>
         </a>
       );
+    }
     case 'relationship': {
       const items = (Array.isArray(value) ? value : []) as { id: string; name: string }[];
       return items.length ? (
@@ -314,7 +326,7 @@ function OptionChip({ option, small }: { option: FieldOption; small?: boolean })
 }
 
 export function FieldEditor({ field, value, onChange, close }: { field: CustomField; value: unknown; onChange: (v: unknown) => void; close: () => void }) {
-  const [text, setText] = useState(value === undefined || value === null ? '' : String(value));
+  const [text, setText] = useState(value === undefined || value === null ? '' : fieldText(value));
   const opts = field.config.options ?? [];
   const commitText = () => {
     if (['number', 'currency', 'progress'].includes(field.type)) {
@@ -381,6 +393,8 @@ export function FieldEditor({ field, value, onChange, close }: { field: CustomFi
       const wd = getWorkspaceData();
       return <AssigneeMenu title={field.name} members={wd?.members ?? []} value={Array.isArray(value) ? (value as string[]) : []} onChange={(ids) => onChange(ids.length ? ids : null)} />;
     }
+    case 'location':
+      return <LocationEditor value={value} onChange={onChange} close={close} />;
     case 'relationship':
       return <RelationshipEditor value={(Array.isArray(value) ? value : []) as { id: string; name: string }[]} onChange={onChange} />;
     default:

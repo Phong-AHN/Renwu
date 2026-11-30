@@ -114,6 +114,9 @@ points, checklist, phụ thuộc/liên kết, comment + reply + @mention + react
 được tải về; link ngoài giữ nguyên dạng link), time tracking, Docs (cả trang con), Goals + target, kênh chat
 public cùng tin nhắn.
 
+Field **Location** của ClickUp được chép kèm toạ độ để hiện trên Map view (workspace import trước đây sẽ được
+nâng cấp field tại chỗ khi chạy Sync).
+
 **Không chép / giới hạn:** Dashboards, Views, Automations, Whiteboards; kênh chat private và tin nhắn riêng
 (để không lộ cho cả workspace); custom field loại formula/relationship/file; ảnh chèn trong mô tả (vẫn có
 trong phần đính kèm); subfolder được làm phẳng thành "Cha / Con"; mã task kiểu `SHE-12` của ClickUp được ghi
@@ -191,6 +194,19 @@ Email — phạm vi List / Space / toàn Workspace.
 - **Custom field mới:** People, Phone, Location, Formula, Relationship, Voting.
 - **Mobile:** sidebar dạng ngăn kéo, task toàn màn hình, chat/settings gọn cho điện thoại.
 
+**Bổ sung (bản 2026-12-01)**
+- **Docs gõ cùng lúc (realtime):** nhiều người sửa một Doc đồng thời, thấy con trỏ + tên của nhau, avatar
+  người đang mở; không ghi đè lẫn nhau (CRDT Yjs). Khôi phục phiên bản sẽ nạp lại cho mọi người đang mở.
+- **Whiteboards** (sidebar → Whiteboards): sticky note, hình chữ nhật/elip/thoi, chữ, mũi tên nối giữa các
+  hình (tự bám khi kéo), bút vẽ tự do; zoom/pan, undo/redo thay đổi của mình, con trỏ người khác, đổi màu,
+  nhân bản, đưa lên trên; **biến sticky thành task** (chip trạng thái task hiện ngay trên note).
+  Phím tắt: V chọn · H kéo · S sticky · R/O/D hình · T chữ · A mũi tên · P bút · Ctrl+Z/Ctrl+Shift+Z ·
+  Ctrl+D nhân bản · Del xoá · Space + kéo để pan · Ctrl + cuộn để zoom.
+- **Map view:** thêm view "Map" cho Space/Folder/List; pin theo field Location, màu theo status, bấm pin để
+  xem/mở task, danh sách bên phải, "Locate" để tự lấy toạ độ cho các task chỉ có địa chỉ chữ. Field Location
+  có ô tìm địa chỉ (OpenStreetMap Nominatim qua server, cache + tối đa 1 request/giây). Bản đồ dùng tile
+  OpenStreetMap; có thể đổi nguồn tile bằng biến build `VITE_MAP_TILES`, đổi geocoder bằng `GEOCODER_URL`.
+
 ### Phím tắt
 
 | Phím | Hành động |
@@ -217,8 +233,10 @@ ClickUp_Clone/
 │     ├─ worker.ts, jobs.ts     worker BullMQ và các job nền
 │     ├─ lib/                   core (auth JWT, helpers), access (phân quyền theo workspace),
 │     │                         realtime (rooms + invalidate), tasks (serialize, patch, activity, notify)
+│     │                         collab (phòng Yjs cho Docs/Whiteboards: đồng bộ, awareness, lưu DB)
 │     └─ routes/                auth, workspaces, hierarchy, tasks, collab (comments/notifs/search/chat),
-│                               content (views/tags/fields/favorites/docs/dashboards/goals)
+│                               content (views/tags/fields/favorites/docs/dashboards/goals), whiteboards,
+│                               geo (proxy tìm địa chỉ)
 └─ client/                      React 19 · Vite 6 · Tailwind v4 · TanStack Query · Zustand · TipTap · dnd-kit · Recharts
    └─ src/
       ├─ lib/                   api + socket, hooks dữ liệu & taskActions (optimistic), taskView (lọc/nhóm/sắp xếp)
@@ -235,14 +253,21 @@ Quyết định chính:
 - **Lọc/nhóm/sắp xếp ở client** trên dữ liệu của location → đổi view tức thì.
 - **Thứ tự kéo-thả** dùng `order: Float` (chèn vào trung điểm giữa 2 phần tử).
 - Rich text lưu dạng HTML; HTML hiển thị read-only được lọc script/event handler.
+- **Soạn thảo đồng thời** dùng Yjs qua chính kết nối Socket.IO: server giữ một Y.Doc cho mỗi Doc/Whiteboard
+  đang mở, gộp cập nhật, phát cho người khác và lưu (debounce 1,5 s) vào cột `ydoc`. Doc vẫn lưu bản HTML để
+  tìm kiếm, link public và lịch sử phiên bản; ghi nội dung từ ngoài editor sẽ xoá trạng thái chung để mọi
+  người nạp lại.
 
 ## Kiểm thử đã thực hiện
 
 - `tsc --noEmit` sạch cho cả server và client; `vite build` thành công.
-- 9 bộ test API end-to-end (256 kịch bản) chạy trên Postgres thật + server ClickUp giả lập: import (50),
-  sync (28), phân quyền (26), trash/template/lặp lại/merge/loại task (33), automations (18),
+- 9 bộ test API end-to-end (259 kịch bản) chạy trên Postgres thật + server ClickUp giả lập: import (51),
+  sync (30), phân quyền (26), trash/template/lặp lại/merge/loại task (33), automations (18),
   docs/chat/link public (28), form/view/activity (18), sprint/CSV/estimate (16), tài khoản/2FA/API/webhook (39);
   kèm test giao diện bằng Chrome headless cho từng đợt (gồm khổ điện thoại 390px).
+- Test 2 trình duyệt cùng lúc: Doc realtime (11 kịch bản: gõ đồng thời hội tụ, con trỏ, lưu, khôi phục phiên
+  bản), Whiteboard (19: đồng bộ hình/mũi tên/bút, kéo, con trỏ, undo, tạo task, preview, xoá), Map view
+  (21: geocoder giả lập, cache, giãn 1 giây, pin, Locate, tìm địa chỉ, chống chèn HTML).
 - Smoke test API bằng curl cho các endpoint chính.
 - Test trình duyệt tự động (Chrome headless qua puppeteer-core): duyệt toàn bộ 25+ màn hình ở light/dark
   mode không có lỗi console; và kịch bản tương tác thật — tạo task inline, đổi status qua popover,
@@ -253,9 +278,13 @@ Quyết định chính:
 
 ## Giới hạn so với ClickUp thật
 
-- Không có: Whiteboards, AI, Clips, tích hợp sẵn với Slack/GitHub (dùng webhooks + API thay thế), SSO/billing,
-  app mobile gốc (web đã dùng được trên điện thoại), Map view.
-- Docs lưu kiểu autosave + đồng bộ realtime theo lượt, chưa có soạn thảo đồng thời từng ký tự (CRDT).
+- Không có: AI, Clips, tích hợp sẵn với Slack/GitHub (dùng webhooks + API thay thế), SSO/billing,
+  app mobile gốc (web đã dùng được trên điện thoại).
+- Soạn thảo đồng thời (Docs, Whiteboards) giữ trạng thái chung trong tiến trình web, nên cần **một** instance
+  web (Railway hiện chạy 1 replica). Muốn chạy nhiều replica phải thêm lớp đồng bộ Yjs qua Redis.
+- Whiteboard chưa có: frame/section, chèn ảnh, xuất PNG, nhúng task/doc có sẵn lên bảng.
+- Tile OpenStreetMap công cộng chỉ hợp với lượng dùng vừa phải; dùng nhiều nên đổi `VITE_MAP_TILES` sang nhà
+  cung cấp tile riêng.
 - Chia sẻ theo cấp Space (chưa phân quyền riêng từng List/task); vai trò tuỳ chỉnh chưa có.
 - Email chỉ gửi khi cấu hình `SMTP_URL`; mời thành viên mới vẫn dùng mật khẩu tạm do admin trao tay.
 - File đính kèm lưu trên đĩa (`server/uploads/` khi dev, volume `/data` trên Railway) — chưa dùng object storage.

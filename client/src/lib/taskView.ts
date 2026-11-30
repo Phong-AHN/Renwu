@@ -1,6 +1,6 @@
 import { addDays, differenceInCalendarDays, endOfWeek, startOfDay } from 'date-fns';
 import type { CustomField, FilterRule, GroupBy, List, Member, Status, Tag, Task, ViewConfig } from './types';
-import { PRIORITIES, STATUS_TYPE_ORDER, isDone } from './utils';
+import { PRIORITIES, STATUS_TYPE_ORDER, isDone, fieldText } from './utils';
 
 export interface Group {
   key: string;
@@ -116,7 +116,7 @@ function matchRule(task: Task, rule: FilterRule): boolean {
         if (rule.op === 'is_set') return !empty;
         if (rule.op === 'is_not_set') return empty;
         if (!arr.length) return true;
-        const vals = Array.isArray(val) ? val.map(String) : [String(val)];
+        const vals = Array.isArray(val) ? val.map(String) : [fieldText(val)];
         if (rule.op === 'contains') return vals.some((x) => x.toLowerCase().includes(String(v).toLowerCase()));
         return anyOf(vals);
       }
@@ -161,7 +161,7 @@ function fieldSortValue(t: Task, f: CustomField | undefined): number | string | 
     case 'progress':
       return Number(v);
     default:
-      return String(v).toLowerCase();
+      return fieldText(v).toLowerCase();
   }
 }
 

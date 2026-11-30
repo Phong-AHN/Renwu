@@ -169,7 +169,7 @@ export function commentToHtml(segments: unknown, plain: string | undefined, reso
 
 /* ----------------------------- Custom fields ----------------------------- */
 
-export type RenwuFieldType = 'text' | 'number' | 'dropdown' | 'labels' | 'date' | 'checkbox' | 'url' | 'email' | 'currency' | 'rating' | 'progress';
+export type RenwuFieldType = 'text' | 'number' | 'dropdown' | 'labels' | 'date' | 'checkbox' | 'url' | 'email' | 'currency' | 'rating' | 'progress' | 'location';
 
 export function fieldTypeOf(cuType: string): RenwuFieldType | null {
   const map: Record<string, RenwuFieldType> = {
@@ -178,7 +178,7 @@ export function fieldTypeOf(cuType: string): RenwuFieldType | null {
     text: 'text',
     short_text: 'text',
     phone: 'text',
-    location: 'text',
+    location: 'location',
     users: 'text',
     number: 'number',
     currency: 'currency',
@@ -249,8 +249,16 @@ export function fieldValue(cuType: string, value: unknown, options: FieldOption[
         .join(', ');
       return names || undefined;
     }
-    case 'location':
-      return typeof value === 'object' ? (value as any).formatted_address || undefined : String(value);
+    case 'location': {
+      // { location: { lat, lng }, formatted_address } — keep the coordinates for the Map view.
+      if (typeof value !== 'object') return { address: String(value) };
+      const v = value as any;
+      const address = String(v.formatted_address ?? v.address ?? '').trim();
+      const lat = Number(v.location?.lat ?? v.lat);
+      const lng = Number(v.location?.lng ?? v.lng);
+      const geo = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0) ? { lat, lng } : {};
+      return (address || 'lat' in geo) ? { address: address || `${lat}, ${lng}`, ...geo } : undefined;
+    }
     default:
       return typeof value === 'object' ? undefined : String(value);
   }

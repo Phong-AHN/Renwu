@@ -95,8 +95,8 @@ Doc (trang lồng nhau), Dashboard/Widget, Goal/GoalTarget, Notification, Favori
 - [x] Git commit
 
 ### Ngoài phạm vi (không làm trong bản này)
-Whiteboards, Mind maps, AI/Brain, Clips (quay màn hình), Integrations (Slack/GitHub…), Automations engine,
-SSO/billing, mobile app, collaborative editing đồng thời từng ký tự (Docs dùng autosave + refresh realtime).
+AI/Brain, Clips (quay màn hình), Integrations (Slack/GitHub…), SSO/billing, mobile app gốc.
+(Whiteboards, Mind map, Automations và soạn thảo đồng thời đã làm ở các mục 10–11.)
 
 ## 6. Quy ước
 - UI tiếng Anh như ClickUp; tài liệu dự án tiếng Việt.
@@ -161,3 +161,21 @@ Quyết định đáng chú ý:
   cho workspace đã import.
 - Lỗi phát hiện khi test: Chrome mới trả Promise từ `scrollIntoView()` → effect React lỗi "destroy is not a
   function"; escape bị giải mã hai lần khi vá file qua Bash+Python → chuyển sang ghi script ra file.
+
+## 11. Whiteboards, Docs realtime, Map view (2026-12-01)
+- **Docs realtime:** Yjs + TipTap Collaboration/CollaborationCursor. Provider tự viết trên Socket.IO sẵn có
+  (không thêm server WebSocket riêng). Người đầu tiên mở Doc chưa có trạng thái Yjs sẽ nạp HTML đã lưu vào
+  (chỉ một người được nạp để không bị nhân đôi). PATCH nội dung từ editor gửi header `x-renwu-collab`; ghi
+  từ nơi khác (API, khôi phục phiên bản) gọi `resetCollab` để mọi editor nạp lại.
+- **Whiteboards:** model `Whiteboard` (`ydoc` + `preview` JSON cho thẻ ở trang danh sách); canvas SVG tự viết,
+  phần tử lưu trong `Y.Map('elements')`; undo chỉ tính thay đổi của chính mình (`Y.UndoManager` với origin
+  riêng).
+- **Map view:** Leaflet (tải riêng khi mở view) + tile OSM; field Location lưu `{address, lat, lng}` (giá trị
+  chữ cũ vẫn đọc được). Server `/api/geocode` proxy Nominatim: User-Agent chung, cache 7 ngày, xếp hàng ≥ 1,1 s
+  giữa các request, chỉ gửi chuỗi địa chỉ. Importer giờ chép Location của ClickUp kèm toạ độ và nâng cấp field
+  text cũ tại chỗ khi Sync (bỏ quyết định "giữ text" ở mục 10).
+- Lỗi phát hiện khi test: StrictMode mount component 2 lần → `leave` muộn của provider cũ đá luôn cả socket
+  khỏi phòng → editor mới không nhận cập nhật. Sửa: phòng theo dõi từng editor (Y.Doc clientID), không theo
+  socket; `leave` đến trước khi `join` (bất đồng bộ) xong cũng được xử lý. Ô chữ của sticky mới bị mất focus
+  do `mousedown` → `preventDefault` ở `pointerdown` của canvas.
+- Giới hạn: trạng thái chung nằm trong tiến trình web → một replica web.

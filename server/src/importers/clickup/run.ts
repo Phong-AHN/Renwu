@@ -552,7 +552,8 @@ async function importTeam(
     const scopeSize = spaceId ? lists.filter((l) => l.spaceId === spaceId).length : lists.length;
     if (inLists.size < scopeSize) config.listIds = [...inLists];
     const name = String(def.name ?? 'Field').slice(0, 80);
-    const found = claim(exFields, cuId, name, claimed, (x) => x.type === type);
+    // Earlier imports stored ClickUp Location fields as text: upgrade them in place.
+    const found = claim(exFields, cuId, name, claimed, (x) => x.type === type || (type === 'location' && x.type === 'text' && x.externalId === cuId));
     let id: string;
     if (found) {
       id = found.id;
@@ -562,7 +563,7 @@ async function importTeam(
         const known = new Set(old.options.map((o: any) => o.id));
         merged.options = [...old.options, ...(config.options as any[]).filter((o) => !known.has(o.id))];
       }
-      await prisma.customField.update({ where: { id }, data: { externalId: cuId, spaceId, config: JSON.stringify(merged) } });
+      await prisma.customField.update({ where: { id }, data: { externalId: cuId, spaceId, type, config: JSON.stringify(merged) } });
       rep.inc('customFieldsMatched');
     } else {
       id = randomUUID();

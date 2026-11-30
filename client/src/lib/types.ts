@@ -340,9 +340,11 @@ export interface ViewConfig {
   showEmptyGroups?: boolean;
   showArchived?: boolean;
   embedUrl?: string;
+  /** Map view: the Location field whose pins are shown. */
+  mapFieldId?: string;
 }
 
-export type ViewType = 'list' | 'board' | 'calendar' | 'gantt' | 'table' | 'workload' | 'activity' | 'team' | 'timeline' | 'mindmap' | 'form' | 'embed';
+export type ViewType = 'list' | 'board' | 'calendar' | 'gantt' | 'table' | 'workload' | 'activity' | 'team' | 'timeline' | 'mindmap' | 'form' | 'embed' | 'map';
 export interface View {
   id: string;
   name: string;
