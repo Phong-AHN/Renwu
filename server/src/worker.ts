@@ -6,7 +6,7 @@ import { prisma } from './lib/core.js';
 import { createRedis, hasRedis } from './lib/redis.js';
 import { setEmitter } from './lib/realtime.js';
 import { QUEUE_NAME, getQueue, type JobName } from './lib/queue.js';
-import { cleanup, runDueReminders, stopStaleTimers } from './jobs.js';
+import { cleanup, runDueReminders, runScheduledRecurrence, stopStaleTimers } from './jobs.js';
 
 if (!hasRedis()) {
   console.log('[worker] REDIS_URL is not set — nothing to do. Exiting.');
@@ -33,11 +33,13 @@ const retry = { attempts: 3, backoff: { type: 'exponential' as const, delay: 10_
 await queue.upsertJobScheduler('due-reminders', { every: 5 * 60 * 1000 }, { name: 'due-reminders', opts: retry });
 await queue.upsertJobScheduler('stale-timers', { every: 15 * 60 * 1000 }, { name: 'stale-timers', opts: retry });
 await queue.upsertJobScheduler('cleanup', { pattern: '0 3 * * *' }, { name: 'cleanup', opts: retry });
+await queue.upsertJobScheduler('recurring', { every: 15 * 60 * 1000 }, { name: 'recurring', opts: retry });
 
 const handlers: Record<JobName, () => Promise<unknown>> = {
   'due-reminders': runDueReminders,
   'stale-timers': stopStaleTimers,
   cleanup,
+  recurring: runScheduledRecurrence,
 };
 
 const worker = new Worker(

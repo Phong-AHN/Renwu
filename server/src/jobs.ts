@@ -1,7 +1,7 @@
 /* Background jobs executed by the worker process (src/worker.ts). */
 import { prisma } from './lib/core.js';
 import { invalidate } from './lib/realtime.js';
-import { notifyUsers } from './lib/tasks.js';
+import { notifyUsers, recur } from './lib/tasks.js';
 
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
@@ -72,6 +72,24 @@ export async function stopStaleTimers() {
     invalidate(e.task.workspaceId, [['time'], ['task', e.taskId], ['tasks']]);
   }
   return { stopped: stale.length };
+}
+
+/** Repeating tasks set to "on schedule": once the due date passes, create the next occurrence. */
+export async function runScheduledRecurrence() {
+  const due = await prisma.task.findMany({
+    where: { archived: false, recurrence: { contains: '"on":"schedule"' }, dueDate: { lte: new Date() } },
+    select: { id: true, workspaceId: true },
+    take: 500,
+  });
+  let created = 0;
+  for (const t of due) {
+    const next = await recur(t.id, null, { forceNew: true });
+    if (next) {
+      created++;
+      invalidate(t.workspaceId, [['tasks'], ['home'], ['task', t.id], ['bootstrap', t.workspaceId]]);
+    }
+  }
+  return { scanned: due.length, created };
 }
 
 /** Housekeeping: drop old cleared/read notifications. */

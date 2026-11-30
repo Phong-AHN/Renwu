@@ -15,6 +15,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { CheckSquare, ChevronsLeftRight, CircleDot, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus, Timer } from 'lucide-react';
 import { toast } from 'sonner';
+import { TaskTypeBadge } from '../library/TaskTypes';
+import { RepeatMark } from '../library/Recurrence';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { taskActions, useWorkspace, type WorkspaceData } from '../../lib/hooks';
 import type { Location, Task, ViewConfig } from '../../lib/types';
@@ -289,7 +291,19 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
         <span className="mt-0.5" onPointerDown={(e) => e.stopPropagation()}>
           <StatusControl task={task} variant="dot" />
         </span>
-        <span className={cn('line-clamp-3 flex-1 text-[13px] leading-snug font-medium', done && 'text-fg-muted line-through')}>{task.name}</span>
+        <span className={cn('line-clamp-3 flex-1 text-[13px] leading-snug font-medium', done && 'text-fg-muted line-through')}>
+          {task.typeId && (
+            <span className="mr-1 inline-flex align-[-1px]">
+              <TaskTypeBadge typeId={task.typeId} size={12} />
+            </span>
+          )}
+          {task.name}
+          {task.recurrence && (
+            <span className="ml-1 inline-flex align-[-1px]">
+              <RepeatMark task={task} />
+            </span>
+          )}
+        </span>
       </div>
       <div className="mt-2.5 flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
         <AssigneeControl task={task} size="xs" max={3} />

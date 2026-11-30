@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { trashDoc } from '../lib/trash.js';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, toDate, notFound } from '../lib/core.js';
 import { authorize, requireMember, workspaceOf, docScope } from '../lib/access.js';
@@ -272,8 +273,8 @@ router.patch('/docs/:id', async (req, res) => {
 
 router.delete('/docs/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'doc', req.params.id);
-  await prisma.doc.delete({ where: { id: req.params.id } });
-  invalidate(workspaceId, [['docs', workspaceId]], req.socketId);
+  await trashDoc(req.params.id, req.userId, workspaceId);
+  invalidate(workspaceId, [['docs', workspaceId], ['trash', workspaceId]], req.socketId);
   res.json({ ok: true });
 });
 

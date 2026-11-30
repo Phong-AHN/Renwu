@@ -43,6 +43,8 @@ import { confirmDialog } from '../ui/Modal';
 import { StatusControl, TaskCell } from '../task/controls';
 import { ListPicker } from '../task/pickers';
 import { BulkBar } from './BulkBar';
+import { TaskTypeBadge } from '../library/TaskTypes';
+import { RepeatMark } from '../library/Recurrence';
 
 interface Props {
   loc: Location;
@@ -394,7 +396,11 @@ function TaskRow({
             }}
           />
         ) : (
-          <span className={cn('ml-1 truncate', done && 'text-fg-muted line-through decoration-fg-faint')}>{task.name}</span>
+          <span className={cn('ml-1 flex min-w-0 items-center gap-1', done && 'text-fg-muted line-through decoration-fg-faint')}>
+            <TaskTypeBadge typeId={task.typeId} />
+            <span className="truncate">{task.name}</span>
+            <RepeatMark task={task} />
+          </span>
         )}
         {!renaming && (
           <span className="ml-1.5 flex shrink-0 items-center gap-2 text-[11px] text-fg-faint">
@@ -497,7 +503,7 @@ export function TaskRowMenu({ task, onRename }: { task: Task; onRename?: () => v
             icon={<Trash2 size={14} />}
             onClick={async () => {
               close();
-              if (await confirmDialog({ title: 'Delete task?', message: `"${task.name}" will be permanently deleted.`, confirmText: 'Delete', danger: true })) {
+              if (await confirmDialog({ title: 'Delete task?', message: `"${task.name}" moves to the Trash for 30 days.`, confirmText: 'Delete', danger: true })) {
                 await taskActions.remove(task);
                 toast.success('Task deleted');
               }

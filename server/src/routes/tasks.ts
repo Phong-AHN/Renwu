@@ -4,6 +4,7 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { UPLOAD_DIR } from '../lib/uploads.js';
+import { trashTasks } from '../lib/trash.js';
 import type { Prisma } from '@prisma/client';
 import { prisma, badRequest, notFound, userSelect, toDate, forbidden } from '../lib/core.js';
 import { authorize, listScope, requireMember } from '../lib/access.js';
@@ -181,15 +182,28 @@ const patchSchema = z.object({
   listId: z.string().optional(),
   parentId: z.string().nullable().optional(),
   archived: z.boolean().optional(),
+  typeId: z.string().nullable().optional(),
+  recurrence: z
+    .object({
+      freq: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
+      interval: z.number().int().min(1).max(365),
+      weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+      on: z.enum(['done', 'schedule']),
+      createNew: z.boolean().optional(),
+      until: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 router.patch('/tasks/:id', async (req, res) => {
   await authorize(req.userId, 'task', req.params.id);
   const patch = patchSchema.parse(req.body) as TaskPatch;
   const before = await prisma.task.findUnique({ where: { id: req.params.id }, select: { parentId: true } });
-  const { workspaceId, changed } = await applyTaskPatch(req.params.id, patch, req.userId);
-  const affectsCounts = changed.some((k) => ['statusId', 'listId', 'archived', 'parentId'].includes(k));
+  const { workspaceId, changed, recurredTo } = await applyTaskPatch(req.params.id, patch, req.userId);
+  const affectsCounts = !!recurredTo || changed.some((k) => ['statusId', 'listId', 'archived', 'parentId'].includes(k));
   const ids = [req.params.id];
+  if (recurredTo && recurredTo !== req.params.id) ids.push(recurredTo);
   if (before?.parentId) ids.push(before.parentId);
   if (patch.parentId) ids.push(patch.parentId);
   broadcastTask(workspaceId, ids, req.socketId, affectsCounts);
@@ -215,7 +229,7 @@ router.post('/tasks/bulk', async (req, res) => {
   for (const id of body.ids) workspaceId = await authorize(req.userId, 'task', id);
 
   if (body.action === 'delete') {
-    await prisma.task.deleteMany({ where: { id: { in: body.ids } } });
+    await trashTasks(body.ids, req.userId, workspaceId);
   } else if (body.action === 'duplicate') {
     for (const id of body.ids) await duplicateTask(id, req.userId);
   } else {
@@ -245,7 +259,7 @@ router.post('/tasks/bulk', async (req, res) => {
 router.delete('/tasks/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'task', req.params.id);
   const t = await prisma.task.findUnique({ where: { id: req.params.id }, select: { parentId: true } });
-  await prisma.task.delete({ where: { id: req.params.id } });
+  await trashTasks([req.params.id], req.userId, workspaceId);
   broadcastTask(workspaceId, [req.params.id, ...(t?.parentId ? [t.parentId] : [])], req.socketId, true);
   res.json({ ok: true });
 });

@@ -5,6 +5,7 @@ import { prisma, badRequest, forbidden, userSelect } from '../lib/core.js';
 import { authorize, isAdminRole, requireMember } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 import { remapStatus } from '../lib/tasks.js';
+import { trashFolder, trashList, trashSpace } from '../lib/trash.js';
 import { createSpace, DEFAULT_STATUSES } from './workspaces.js';
 
 const router = Router();
@@ -65,10 +66,7 @@ router.patch('/spaces/:id', async (req, res) => {
 
 router.delete('/spaces/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'space', req.params.id, { manage: true });
-  await prisma.$transaction([
-    prisma.task.deleteMany({ where: { list: { spaceId: req.params.id } } }),
-    prisma.space.delete({ where: { id: req.params.id } }),
-  ]);
+  await trashSpace(req.params.id, req.userId, ws);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });
@@ -201,10 +199,7 @@ router.patch('/folders/:id', async (req, res) => {
 
 router.delete('/folders/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'folder', req.params.id, { manage: true });
-  await prisma.$transaction([
-    prisma.task.deleteMany({ where: { list: { folderId: req.params.id } } }),
-    prisma.folder.delete({ where: { id: req.params.id } }),
-  ]);
+  await trashFolder(req.params.id, req.userId, ws);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });
@@ -274,10 +269,7 @@ router.patch('/lists/:id', async (req, res) => {
 
 router.delete('/lists/:id', async (req, res) => {
   const ws = await authorize(req.userId, 'list', req.params.id, { manage: true });
-  await prisma.$transaction([
-    prisma.task.deleteMany({ where: { listId: req.params.id } }),
-    prisma.list.delete({ where: { id: req.params.id } }),
-  ]);
+  await trashList(req.params.id, req.userId, ws);
   refresh(ws, req.socketId, true);
   res.json({ ok: true });
 });

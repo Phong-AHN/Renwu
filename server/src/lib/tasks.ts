@@ -44,6 +44,8 @@ export function serializeTask(t: TaskWithInclude) {
     dueDate: t.dueDate,
     startDateTime: t.startDateTime,
     dueDateTime: t.dueDateTime,
+    recurrence: parseJSON<Recurrence | null>(t.recurrence ?? 'null', null),
+    typeId: t.typeId,
     timeEstimate: t.timeEstimate,
     points: t.points,
     order: t.order,
@@ -252,6 +254,8 @@ export interface TaskPatch {
   dueDate?: string | null;
   startDateTime?: boolean;
   dueDateTime?: boolean;
+  recurrence?: Recurrence | null;
+  typeId?: string | null;
   timeEstimate?: number | null;
   points?: number | null;
   order?: number;
@@ -272,6 +276,7 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
   if (!task) throw notFound('Task');
   const data: Prisma.TaskUncheckedUpdateInput = {};
   const activities: [string, Record<string, unknown>][] = [];
+  let becameDone = false;
   const notes: { type: string; text: string }[] = [];
 
   if (patch.name !== undefined && patch.name.trim() && patch.name.trim() !== task.name) {
@@ -313,6 +318,7 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
     data.statusId = s.id;
     const wasDone = isDoneType(task.status.type);
     const nowDone = isDoneType(s.type);
+    becameDone = !wasDone && nowDone;
     if (!wasDone && nowDone) data.closedAt = new Date();
     if (wasDone && !nowDone) data.closedAt = null;
     activities.push([
@@ -341,6 +347,20 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
   }
   for (const key of ['startDateTime', 'dueDateTime'] as const) {
     if (patch[key] !== undefined && patch[key] !== task[key]) data[key] = patch[key];
+  }
+  if (patch.recurrence !== undefined) {
+    const next = patch.recurrence ? JSON.stringify(patch.recurrence) : null;
+    if (next !== task.recurrence) {
+      data.recurrence = next;
+      activities.push(['recurrence', { rule: patch.recurrence ? describeRecurrence(patch.recurrence) : null }]);
+    }
+  }
+  if (patch.typeId !== undefined && patch.typeId !== task.typeId) {
+    if (patch.typeId) {
+      const type = await prisma.taskType.findUnique({ where: { id: patch.typeId } });
+      if (!type || type.workspaceId !== task.workspaceId) throw badRequest('Unknown task type');
+    }
+    data.typeId = patch.typeId;
   }
   if (patch.timeEstimate !== undefined && patch.timeEstimate !== task.timeEstimate) {
     data.timeEstimate = patch.timeEstimate;
@@ -395,6 +415,10 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
     }
   }
   for (const [type, d] of activities) await logActivity(taskId, userId, type, d);
+  // Repeating tasks roll over to their next occurrence when completed.
+  let recurredTo: string | null = null;
+  const rule = parseJSON<Recurrence | null>((data.recurrence as string | undefined) ?? task.recurrence ?? 'null', null);
+  if (becameDone && rule && rule.on !== 'schedule') recurredTo = await recur(taskId, userId);
   // A due date landing inside the next 24h gets its reminder from the worker right away.
   const newDue = data.dueDate as Date | null | undefined;
   if (newDue && newDue.getTime() - Date.now() < 24 * 3600 * 1000) {
@@ -406,7 +430,140 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
       await notifyUsers({ workspaceId: task.workspaceId, actorId: userId, taskId, type: n.type, text: n.text, userIds: audience });
     }
   }
-  return { workspaceId: task.workspaceId, changed: Object.keys(data) };
+  return { workspaceId: task.workspaceId, changed: Object.keys(data), recurredTo };
+}
+
+/* ----------------------------- Repeating tasks ----------------------------- */
+
+export interface Recurrence {
+  freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  interval: number;
+  /** weekly only: 0 = Sunday … 6 = Saturday */
+  weekdays?: number[];
+  /** 'done': next occurrence when completed; 'schedule': when the due date passes, whatever the status. */
+  on: 'done' | 'schedule';
+  /** Create a new task for the next occurrence instead of reopening this one. */
+  createNew?: boolean;
+  until?: string | null;
+}
+
+const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
+
+export function nextOccurrence(from: Date, r: Recurrence): Date {
+  const n = Math.max(1, Math.round(r.interval || 1));
+  const d = new Date(from);
+  switch (r.freq) {
+    case 'daily':
+      d.setDate(d.getDate() + n);
+      break;
+    case 'weekly': {
+      const days = (r.weekdays ?? []).filter((x) => x >= 0 && x <= 6);
+      if (days.length) {
+        // Next selected weekday; after the last one of the week, jump `interval` weeks.
+        for (let i = 1; i <= 7; i++) {
+          const x = new Date(from);
+          x.setDate(x.getDate() + i);
+          if (days.includes(x.getDay())) {
+            if (x.getDay() <= from.getDay() || i === 7) x.setDate(x.getDate() + 7 * (n - 1));
+            return x;
+          }
+        }
+      }
+      d.setDate(d.getDate() + 7 * n);
+      break;
+    }
+    case 'monthly': {
+      const day = d.getDate();
+      d.setDate(1);
+      d.setMonth(d.getMonth() + n);
+      d.setDate(Math.min(day, daysIn(d.getFullYear(), d.getMonth())));
+      break;
+    }
+    case 'yearly':
+      d.setFullYear(d.getFullYear() + n);
+      break;
+  }
+  return d;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export function describeRecurrence(r: Recurrence) {
+  const n = Math.max(1, r.interval || 1);
+  const unit = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' }[r.freq];
+  let s = n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
+  if (r.freq === 'weekly' && r.weekdays?.length) s += ` on ${r.weekdays.map((d) => WEEKDAYS[d]).join(', ')}`;
+  return s;
+}
+
+/**
+ * Roll a repeating task over: either reopen it with shifted dates (ClickUp's default) or create the
+ * next occurrence as a new task. Returns the id of the task carrying the next occurrence.
+ */
+export async function recur(taskId: string, actorId: string | null, opts: { forceNew?: boolean } = {}): Promise<string | null> {
+  const t = await prisma.task.findUnique({
+    where: { id: taskId },
+    include: { checklists: { include: { items: true } }, assignees: true, tags: true, fieldValues: true },
+  });
+  const r = t ? parseJSON<Recurrence | null>(t.recurrence ?? 'null', null) : null;
+  if (!t || !r) return null;
+  const anchor = t.dueDate ?? t.startDate;
+  let nextDue: Date | null = null;
+  let nextStart: Date | null = null;
+  if (t.dueDate) nextDue = nextOccurrence(t.dueDate, r);
+  if (t.startDate) nextStart = t.dueDate ? new Date(t.startDate.getTime() + (nextDue!.getTime() - t.dueDate.getTime())) : nextOccurrence(t.startDate, r);
+  if (!anchor) {
+    nextDue = nextOccurrence(new Date(), r);
+    nextDue.setHours(17, 0, 0, 0);
+  }
+  const actor = actorId ?? t.creatorId;
+  if (r.until && (nextDue ?? nextStart)! > new Date(r.until)) {
+    await logActivity(t.id, actor, 'recurrence_ended', {});
+    return null;
+  }
+  const statuses = await effectiveStatuses(t.listId);
+  const first = statuses.find((s) => s.type === 'open') ?? statuses[0];
+  if (r.createNew || opts.forceNew) {
+    const seq = await nextSeq(t.workspaceId);
+    const copy = await prisma.task.create({
+      data: {
+        seq,
+        workspaceId: t.workspaceId,
+        listId: t.listId,
+        parentId: t.parentId,
+        name: t.name,
+        description: t.description,
+        statusId: first.id,
+        priority: t.priority,
+        startDate: nextStart,
+        dueDate: nextDue,
+        startDateTime: t.startDateTime,
+        dueDateTime: t.dueDateTime,
+        timeEstimate: t.timeEstimate,
+        points: t.points,
+        order: t.order + 0.001,
+        creatorId: actor,
+        recurrence: t.recurrence,
+        typeId: t.typeId,
+        assignees: { create: t.assignees.map((a) => ({ userId: a.userId })) },
+        tags: { create: t.tags.map((x) => ({ tagId: x.tagId })) },
+        fieldValues: { create: t.fieldValues.map((v) => ({ fieldId: v.fieldId, value: v.value })) },
+        watchers: { create: [...new Set([actor, ...t.assignees.map((a) => a.userId)])].map((userId) => ({ userId })) },
+      },
+    });
+    for (const c of t.checklists)
+      await prisma.checklist.create({
+        data: { taskId: copy.id, name: c.name, order: c.order, items: { create: c.items.map((i) => ({ name: i.name, order: i.order, assigneeId: i.assigneeId })) } },
+      });
+    // The rule moves to the new occurrence so it isn't duplicated again.
+    await prisma.task.update({ where: { id: t.id }, data: { recurrence: null } });
+    await logActivity(copy.id, actor, 'created', { recurringFrom: t.name });
+    await logActivity(t.id, actor, 'recurred', { due: nextDue, newTask: copy.id });
+    return copy.id;
+  }
+  await prisma.task.update({ where: { id: t.id }, data: { statusId: first.id, closedAt: null, dueDate: nextDue, startDate: nextStart, remindedDueAt: null } });
+  await prisma.checklistItem.updateMany({ where: { checklist: { taskId: t.id } }, data: { resolved: false } });
+  await logActivity(t.id, actor, 'recurred', { due: nextDue, status: first.name });
+  return t.id;
 }
 
 export function broadcastTask(workspaceId: string, taskIds: string[], socketId?: string, hierarchy = false) {

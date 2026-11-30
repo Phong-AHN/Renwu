@@ -76,6 +76,7 @@ router.get('/:id/bootstrap', async (req, res) => {
   const workspaceId = req.params.id;
   const me = await requireMember(req.userId, workspaceId);
   const visible = await visibleSpaceIds(req.userId, workspaceId, me.role);
+  const taskTypes = await prisma.taskType.findMany({ where: { workspaceId }, orderBy: { order: 'asc' } });
   const [workspace, members, spaces, counts, tags, fields, favorites] = await Promise.all([
     prisma.workspace.findUnique({ where: { id: workspaceId } }),
     prisma.workspaceMember.findMany({
@@ -141,6 +142,7 @@ router.get('/:id/bootstrap', async (req, res) => {
       lists: s.lists.map(withCount),
     })),
     tags,
+    taskTypes,
     customFields: fields.map((f) => ({ ...f, config: parseJSON(f.config, {}) })),
     favorites: favorites.map((f) => ({ ...f, meta: favoriteNames[f.entityId] ?? null })),
   });

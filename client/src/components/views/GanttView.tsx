@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, differenceInCalendarDays, eachDayOfInterval, format, isWeekend, startOfDay, startOfWeek } from 'date-fns';
 import { ChevronDown, ChevronRight, Crosshair } from 'lucide-react';
-import { taskActions } from '../../lib/hooks';
+import { taskActions, useWorkspace } from '../../lib/hooks';
 import type { Task, ViewConfig } from '../../lib/types';
 import { arrangeSubtasks, sortTasks } from '../../lib/taskView';
 import { atDueTime, cn, isDone } from '../../lib/utils';
@@ -25,6 +25,7 @@ interface DragState {
 }
 
 export function GanttView({ all, visible, config, setConfig }: { all: Task[]; visible: Task[]; config: ViewConfig; setConfig: (p: Partial<ViewConfig>) => void }) {
+  const wd = useWorkspace();
   const zoom = config.ganttZoom ?? 'day';
   const dayW = ZOOM[zoom];
   const openTask = useUI((s) => s.openTask);
@@ -240,7 +241,17 @@ export function GanttView({ all, visible, config, setConfig }: { all: Task[]; vi
                   </button>
                 </div>
                 <div className="relative" style={{ width }}>
-                  {bar ? (
+                  {bar && wd?.typeMap.get(task.typeId ?? '')?.milestone ? (
+                    <div
+                      className="absolute top-1/2 flex -translate-y-1/2 items-center"
+                      style={{ left: xOf(bar.due) + dayW / 2 - 8 }}
+                      title={`Milestone: ${task.name}\n${format(bar.due, 'MMM d')}`}
+                      onDoubleClick={() => openTask(task.id)}
+                    >
+                      <span className="h-4 w-4 rotate-45 rounded-[3px] shadow-sm" style={{ background: task.status.color, opacity: done ? 0.6 : 1 }} />
+                      <span className="ml-2 text-[11px] font-medium whitespace-nowrap text-fg-muted">{task.name}</span>
+                    </div>
+                  ) : bar ? (
                     <div
                       className={cn('absolute top-1.5 flex items-center rounded-md text-[11px] font-medium text-white shadow-sm', drag?.id === task.id ? 'cursor-grabbing ring-2 ring-primary/40' : 'cursor-grab')}
                       style={{

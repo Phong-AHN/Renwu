@@ -10,6 +10,7 @@ import { TaskModal } from '../task/TaskModal';
 import { CreateTaskModal } from '../task/CreateTaskModal';
 import { CommandPalette } from './CommandPalette';
 import { DialogHost } from '../ui/Modal';
+import { SaveTemplateHost } from '../library/Templates';
 import { PageLoader } from '../ui/misc';
 
 export function AppShell() {
@@ -125,6 +126,7 @@ export function AppShell() {
         </>
       )}
       <DialogHost />
+      <SaveTemplateHost />
     </div>
   );
 }

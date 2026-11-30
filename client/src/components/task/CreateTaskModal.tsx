@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Calendar, Flag, ListIcon, Tag as TagIcon, Users, X } from 'lucide-react';
+import { ChevronDown, Calendar, Flag, ListIcon, Tag as TagIcon, Users, X, LayoutTemplate } from 'lucide-react';
 import { toast } from 'sonner';
 import { taskActions, useWorkspace } from '../../lib/hooks';
 import { useUI } from '../../store/ui';
 import type { Tag } from '../../lib/types';
 import { cn, dueLabel, priorityMeta } from '../../lib/utils';
 import { Modal } from '../ui/Modal';
+import { TemplateMenu } from '../library/Templates';
 import { Popover } from '../ui/Popover';
 import { AvatarGroup } from '../ui/Avatar';
 import { PriorityFlag, StatusDot, StatusPill, TagChip } from '../ui/misc';
@@ -89,6 +90,13 @@ export function CreateTaskModal() {
             <ChevronDown size={12} />
           </button>
         </Popover>
+        {list && (
+          <Popover render={() => <TemplateMenu type="task" target={{ listId: list.id, parentId: defaults.parentId ?? null }} onDone={(res) => (close(), openTask(res.id))} />}>
+            <button className="btn btn-ghost btn-sm gap-1.5 text-fg-muted">
+              <LayoutTemplate size={13} /> Templates
+            </button>
+          </Popover>
+        )}
         <div className="flex-1" />
         <button className="icon-btn" onClick={close}>
           <X size={16} />

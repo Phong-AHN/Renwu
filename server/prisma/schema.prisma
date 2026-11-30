@@ -66,6 +66,9 @@ model Workspace {
   notifications Notification[]
   channels      ChatChannel[]
   favorites     Favorite[]
+  taskTypes     TaskType[]
+  trash         TrashItem[]
+  templates     Template[]
 }
 
 model WorkspaceMember {
@@ -187,6 +190,9 @@ model Task {
   remindedDueAt DateTime?
   // True when the date carries a meaningful time of day (otherwise it's an all-day date).
   dueDateTime   Boolean   @default(false)
+  // Repeat rule (JSON): { freq, interval, weekdays?, on: 'done' | 'schedule', createNew, until? }
+  recurrence    String?
+  typeId        String?
   startDateTime Boolean   @default(false)
   externalId    String?
 
@@ -208,6 +214,7 @@ model Task {
   dependencies  TaskDependency[]   @relation("DepTask")
   dependents    TaskDependency[]   @relation("DepOn")
   notifications Notification[]
+  type          TaskType?          @relation(fields: [typeId], references: [id], onDelete: SetNull)
 
   @@index([listId])
   @@index([workspaceId])
@@ -561,4 +568,54 @@ model ImportJob {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Custom task types (Bug, Feature, Milestone…). A task without a type is a plain "Task".
+model TaskType {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  icon        String   @default("circle-dot") // lucide icon name
+  color       String   @default("#7B68EE")
+  milestone   Boolean  @default(false) // shown as a diamond on Gantt/Timeline
+  order       Float    @default(0)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+
+  @@index([workspaceId])
+}
+
+/// Deleted tasks/Lists/Folders/Spaces/Docs kept for 30 days as a JSON snapshot so they can be restored.
+model TrashItem {
+  id          String   @id @default(cuid())
+  workspaceId String
+  type        String // task | list | folder | space | doc
+  entityId    String
+  name        String
+  location    String   @default("") // where it lived, for display
+  data        String // snapshot (see lib/snapshot.ts)
+  deletedById String?
+  deletedAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, deletedAt])
+}
+
+/// Reusable structures: a task (with subtasks/checklists), List, Folder, Space or Doc.
+model Template {
+  id          String   @id @default(cuid())
+  workspaceId String
+  type        String // task | list | folder | space | doc
+  name        String
+  description String   @default("")
+  data        String // snapshot (see lib/snapshot.ts)
+  creatorId   String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, type])
 }

@@ -18,6 +18,7 @@ const GoalPage = lazy(() => import('./pages/GoalPage'));
 const ChatPage = lazy(() => import('./pages/Chat'));
 const TimesheetsPage = lazy(() => import('./pages/Timesheets'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
+const TrashPage = lazy(() => import('./pages/Trash'));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuth((s) => s.token);
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="chat/:channelId?" element={<ChatPage />} />
           <Route path="timesheets" element={<TimesheetsPage />} />
           <Route path="settings/:tab?" element={<SettingsPage />} />
+          <Route path="trash" element={<TrashPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Route>
       </Routes>

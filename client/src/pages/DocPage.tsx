@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronRight, FileText, Link2, MoreHorizontal, Plus, Star, Trash2, Check, Loader2 } from 'lucide-react';
+import { ChevronRight, FileText, Link2, MoreHorizontal, Plus, Star, Trash2, Check, Loader2, LayoutTemplate } from 'lucide-react';
 import { api, queryClient } from '../lib/api';
 import { useWorkspace } from '../lib/hooks';
 import type { Doc, DocSummary } from '../lib/types';
@@ -11,6 +11,7 @@ import { useUI } from '../store/ui';
 import { RichEditor } from '../components/editor/RichEditor';
 import { Avatar } from '../components/ui/Avatar';
 import { MenuItem, Popover } from '../components/ui/Popover';
+import { saveAsTemplate } from '../components/library/Templates';
 import { PageLoader, SpaceIcon } from '../components/ui/misc';
 import { confirmDialog } from '../components/ui/Modal';
 import { createDoc, useDocs } from '../lib/docs';
@@ -153,6 +154,9 @@ export default function DocPage() {
               <div className="menu w-[220px]">
                 <MenuItem icon={<Link2 size={14} />} onClick={() => (close(), copyToClipboard(location.href), toast.success('Link copied'))}>
                   Copy link
+                </MenuItem>
+                <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => (close(), saveAsTemplate('doc', doc.id, doc.title || 'Untitled'))}>
+                  Save as template
                 </MenuItem>
                 <MenuItem icon={<Plus size={14} />} onClick={() => (close(), addPage(doc.id))}>
                   Add sub-page

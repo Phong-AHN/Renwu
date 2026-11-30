@@ -5,22 +5,7 @@ import { api, errorMessage, queryClient } from './api';
 import { useUI } from '../store/ui';
 import { useAuth } from '../store/auth';
 import { STATUS_TYPE_ORDER, isDone } from './utils';
-import type {
-  Bootstrap,
-  CustomField,
-  Folder,
-  List,
-  Location,
-  Member,
-  Space,
-  Status,
-  Tag,
-  Task,
-  TaskDetail,
-  User,
-  View,
-  Workspace,
-} from './types';
+import type { Bootstrap, CustomField, Folder, List, Location, Member, Space, Status, Tag, Task, TaskDetail, User, View, Workspace, TaskType, Recurrence } from './types';
 
 export const useMe = () => useAuth((s) => s.user)!;
 
@@ -59,6 +44,8 @@ export interface WorkspaceData {
   tagMap: Map<string, Tag>;
   fields: CustomField[];
   favorites: Bootstrap['favorites'];
+  taskTypes: TaskType[];
+  typeMap: Map<string, TaskType>;
   statusesForList: (listId: string) => Status[];
   statusesForLocation: (loc: Location) => Status[];
   listsInLocation: (loc: Location) => List[];
@@ -180,6 +167,8 @@ export function buildWorkspaceData(b: Bootstrap): WorkspaceData {
     tagMap: new Map(b.tags.map((t) => [t.id, t])),
     fields: b.customFields,
     favorites: b.favorites,
+    taskTypes: b.taskTypes ?? [],
+    typeMap: new Map((b.taskTypes ?? []).map((t) => [t.id, t])),
     statusesForList,
     statusesForLocation,
     listsInLocation,
@@ -240,6 +229,8 @@ export interface TaskPatch {
   dueDate?: string | null;
   startDateTime?: boolean;
   dueDateTime?: boolean;
+  recurrence?: Recurrence | null;
+  typeId?: string | null;
   timeEstimate?: number | null;
   points?: number | null;
   order?: number;

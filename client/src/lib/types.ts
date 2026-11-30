@@ -120,6 +120,48 @@ export interface Bootstrap {
   tags: Tag[];
   customFields: CustomField[];
   favorites: Favorite[];
+  taskTypes: TaskType[];
+}
+
+export interface TaskType {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  milestone: boolean;
+  order: number;
+}
+
+export interface Recurrence {
+  freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  interval: number;
+  weekdays?: number[];
+  on: 'done' | 'schedule';
+  createNew?: boolean;
+  until?: string | null;
+}
+
+export type TemplateType = 'task' | 'list' | 'folder' | 'space' | 'doc';
+export interface Template {
+  id: string;
+  type: TemplateType;
+  name: string;
+  description: string;
+  tasks: number;
+  creatorId: string | null;
+  createdAt: string;
+}
+
+export interface TrashItem {
+  id: string;
+  type: TemplateType;
+  entityId: string;
+  name: string;
+  location: string;
+  tasks: number;
+  deletedBy: Member | null;
+  deletedAt: string;
+  expiresAt: string;
 }
 
 export interface Task {
@@ -137,6 +179,8 @@ export interface Task {
   dueDate: string | null;
   dueDateTime?: boolean;
   startDateTime?: boolean;
+  recurrence?: Recurrence | null;
+  typeId?: string | null;
   timeEstimate: number | null;
   points: number | null;
   order: number;

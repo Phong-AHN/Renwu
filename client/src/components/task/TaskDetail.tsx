@@ -28,6 +28,9 @@ import {
   Settings2,
   ArrowUpRight,
   GitBranch,
+  Repeat,
+  LayoutTemplate,
+  Merge,
 } from 'lucide-react';
 import { api, errorMessage, getSocket, onSocket, queryClient } from '../../lib/api';
 import { taskActions, useMe, useTaskDetail, useWorkspace } from '../../lib/hooks';
@@ -45,6 +48,9 @@ import { AssigneeControl, DateControl, EstimateControl, FieldControl, PointsCont
 import { AssigneeMenu, ListPicker } from './pickers';
 import { Attachments, Checklists, Relationships, Subtasks, TaskSearchMenu, TimeTracker, uploadFiles } from './TaskSections';
 import { ActivityPanel } from './ActivityPanel';
+import { TypeIcon, TypeMenu } from '../library/TaskTypes';
+import { RecurrenceControl } from '../library/Recurrence';
+import { saveAsTemplate } from '../library/Templates';
 import { CreateFieldModal } from './CreateFieldModal';
 
 function Prop({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
@@ -143,6 +149,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
   }, [name]);
 
   const fields = wd?.fieldsForList(task.listId) ?? [];
+  const type = task.typeId ? wd?.typeMap.get(task.typeId) : undefined;
   const isFav = wd?.favorites.some((f) => f.type === 'task' && f.entityId === task.id);
   const cid = customId(wd?.ws.prefix, task.seq);
   const done = isDone(task.status.type);
@@ -257,6 +264,34 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
               }}>
                 Duplicate
               </MenuItem>
+              <MenuItem icon={<LayoutTemplate size={15} />} onClick={() => (close(), saveAsTemplate('task', task.id, task.name))}>
+                Save as template
+              </MenuItem>
+              <Popover
+                placement="left-start"
+                render={({ close: c2 }) => (
+                  <TaskSearchMenu
+                    excludeId={task.id}
+                    onPick={async (t) => {
+                      c2();
+                      close();
+                      if (!(await confirmDialog({ title: `Merge into “${t.name}”?`, message: `Comments, files, time, checklists, subtasks, assignees and tags of “${task.name}” move to “${t.name}”, then this task is removed.`, confirmText: 'Merge' }))) return;
+                      try {
+                        await api.post('/tasks/merge', { targetId: t.id, sourceIds: [task.id] });
+                        queryClient.invalidateQueries({ queryKey: ['tasks'] });
+                        toast.success('Tasks merged');
+                        openTask(t.id);
+                      } catch (e) {
+                        toast.error(errorMessage(e));
+                      }
+                    }}
+                  />
+                )}
+              >
+                <button className="menu-item">
+                  <Merge size={15} className="text-fg-muted" /> <span className="flex-1">Merge into…</span> <ChevronRight size={13} className="text-fg-faint" />
+                </button>
+              </Popover>
               <Popover placement="left-start" render={({ close: c2 }) => <ListPicker title="Move to" value={task.listId} onChange={(id) => (c2(), close(), taskActions.update(task, { listId: id }))} />}>
                 <button className="menu-item">
                   <MoveRight size={15} className="text-fg-muted" /> <span className="flex-1">Move</span> <ChevronRight size={13} className="text-fg-faint" />
@@ -289,7 +324,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
                 icon={<Trash2 size={15} />}
                 onClick={async () => {
                   close();
-                  if (await confirmDialog({ title: 'Delete this task?', message: `"${task.name}" and its subtasks will be permanently deleted.`, confirmText: 'Delete', danger: true })) {
+                  if (await confirmDialog({ title: 'Delete this task?', message: `"${task.name}" and its subtasks move to the Trash. You can restore them for 30 days.`, confirmText: 'Delete', danger: true })) {
                     await taskActions.remove(task);
                     toast.success('Task deleted');
                     if (mode === 'page') navigate(-1);
@@ -353,9 +388,11 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
           )}
           <div className="mx-auto max-w-[860px] px-8 py-6">
             <div className="mb-2 flex items-center gap-2 text-xs text-fg-muted">
-              <span className="flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5">
-                <CircleDot size={12} /> {task.parentId ? 'Subtask' : 'Task'}
-              </span>
+              <Popover render={({ close }) => <TypeMenu value={task.typeId} onChange={(typeId) => (close(), taskActions.update(task, { typeId }))} />}>
+                <button className="flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 hover:bg-hover" title="Change task type">
+                  {type ? <TypeIcon type={type} size={12} /> : <CircleDot size={12} />} {type?.name ?? (task.parentId ? 'Subtask' : 'Task')}
+                </button>
+              </Popover>
               {task.archived && <span className="rounded-md bg-[#F8AE00]/15 px-1.5 py-0.5 font-medium text-[#B07A00]">Archived</span>}
               {task.parent && (
                 <button onClick={() => openTask(task.parent!.id)} className="flex items-center gap-1 hover:text-primary">
@@ -426,6 +463,9 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
               </Prop>
               <Prop icon={<Hash size={15} />} label="Sprint points">
                 <PointsControl task={task} />
+              </Prop>
+              <Prop icon={<Repeat size={15} />} label="Repeat">
+                <RecurrenceControl task={task} />
               </Prop>
               <Prop icon={<Avatar user={task.creator} size="xs" tooltip={false} />} label="Created by">
                 <span className="text-[13px] text-fg-muted">{task.creator?.name}</span>

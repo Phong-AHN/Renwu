@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders } from 'lucide-react';
+import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders, LayoutTemplate, Shapes } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import { useAuth } from '../store/auth';
@@ -12,6 +12,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { ColorSwatches, SpaceIcon, TagChip } from '../components/ui/misc';
 import { Popover } from '../components/ui/Popover';
 import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/ui/Modal';
+import { TaskTypesSettings, TemplatesSettings } from '../components/settings/LibrarySettings';
 import { ImportPanel } from '../components/settings/ImportPanel';
 import { CreateFieldModal, FIELD_TYPES } from '../components/task/CreateFieldModal';
 
@@ -22,6 +23,8 @@ const TABS = [
   { id: 'members', label: 'People', icon: <Users size={15} />, group: 'Workspace' },
   { id: 'tags', label: 'Tags', icon: <TagsIcon size={15} />, group: 'Workspace' },
   { id: 'fields', label: 'Custom Fields', icon: <Settings2 size={15} />, group: 'Workspace' },
+  { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={15} />, group: 'Workspace' },
+  { id: 'task-types', label: 'Task types', icon: <Shapes size={15} />, group: 'Workspace' },
   { id: 'import', label: 'Import', icon: <Download size={15} />, group: 'Workspace' },
 ];
 
@@ -59,6 +62,8 @@ export default function SettingsPage() {
           {tab === 'members' && <Members />}
           {tab === 'tags' && <Tags />}
           {tab === 'fields' && <Fields />}
+          {tab === 'templates' && <TemplatesSettings />}
+          {tab === 'task-types' && <TaskTypesSettings />}
           {tab === 'import' && (
             <>
               <Header title="Import" description="Bring your existing work into Renwu." />

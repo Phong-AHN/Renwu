@@ -1,4 +1,16 @@
-import { Archive, Calendar, CircleDot, Copy, Flag, MoveRight, Tag as TagIcon, Trash2, Users, X } from 'lucide-react';
+import { Archive, Calendar, CircleDot, Copy, Flag, Merge, MoveRight, Tag as TagIcon, Trash2, Users, X } from 'lucide-react';
+import { api, errorMessage, queryClient } from '../../lib/api';
+import type { Task } from '../../lib/types';
+import { customId } from '../../lib/utils';
+
+/** Look a task up in whatever task lists are cached (for labels in the merge menu). */
+const findTask = (id: string) => {
+  for (const [, data] of queryClient.getQueriesData<Task[]>({ queryKey: ['tasks'] })) {
+    const t = data?.find?.((x) => x.id === id);
+    if (t) return t;
+  }
+  return undefined;
+};
 import { toast } from 'sonner';
 import { taskActions, useWorkspace } from '../../lib/hooks';
 import type { Location } from '../../lib/types';
@@ -61,6 +73,43 @@ export function BulkBar({ ids, loc, clear }: { ids: string[]; loc: Location; cle
             <BarButton icon={<MoveRight size={14} />} label="Move" />
           </span>
         </Popover>
+        {ids.length > 1 && (
+          <Popover
+            placement="top"
+            render={({ close }) => (
+              <div className="menu w-[280px]">
+                <div className="menu-label">Merge into…</div>
+                {ids.map((id) => {
+                  const t = findTask(id);
+                  return (
+                    <button
+                      key={id}
+                      className="menu-item"
+                      onClick={async () => {
+                        close();
+                        try {
+                          await api.post('/tasks/merge', { targetId: id, sourceIds: ids.filter((x) => x !== id) });
+                          queryClient.invalidateQueries({ queryKey: ['tasks'] });
+                          toast.success(`Merged ${ids.length} tasks`);
+                          clear();
+                        } catch (e) {
+                          toast.error(errorMessage(e));
+                        }
+                      }}
+                    >
+                      <span className="flex-1 truncate">{t?.name ?? id}</span>
+                      {t && <span className="font-mono text-[11px] text-fg-faint">{customId(wd.ws.prefix, t.seq)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          >
+            <span>
+              <BarButton icon={<Merge size={14} />} label="Merge" />
+            </span>
+          </Popover>
+        )}
         <span onClick={() => run('duplicate', {}, 'Tasks duplicated')}>
           <BarButton icon={<Copy size={14} />} label="Duplicate" />
         </span>
@@ -69,8 +118,8 @@ export function BulkBar({ ids, loc, clear }: { ids: string[]; loc: Location; cle
         </span>
         <span
           onClick={async () => {
-            if (await confirmDialog({ title: `Delete ${ids.length} task${ids.length > 1 ? 's' : ''}?`, message: 'This cannot be undone.', confirmText: 'Delete', danger: true }))
-              run('delete', {}, 'Tasks deleted');
+            if (await confirmDialog({ title: `Delete ${ids.length} task${ids.length > 1 ? 's' : ''}?`, message: 'They move to the Trash, where you can restore them for 30 days.', confirmText: 'Delete', danger: true }))
+              run('delete', {}, 'Moved to Trash');
           }}
         >
           <BarButton icon={<Trash2 size={14} />} label="Delete" />

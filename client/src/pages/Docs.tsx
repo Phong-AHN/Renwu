@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { createDoc, useDocs } from '../lib/docs';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileText, Plus, Search, Trash2, MoreHorizontal, Star } from 'lucide-react';
+import { FileText, Plus, Search, Trash2, MoreHorizontal, Star, LayoutTemplate } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import type { DocSummary } from '../lib/types';
@@ -11,6 +11,7 @@ import { cn, timeAgo } from '../lib/utils';
 import { Avatar } from '../components/ui/Avatar';
 import { EmptyState, PageLoader, SpaceIcon } from '../components/ui/misc';
 import { MenuItem, Popover } from '../components/ui/Popover';
+import { TemplateMenu } from '../components/library/Templates';
 import { confirmDialog } from '../components/ui/Modal';
 
 export default function DocsPage() {
@@ -56,6 +57,11 @@ export default function DocsPage() {
           <Search size={13} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-faint" />
           <input className="input h-8 w-[220px] pl-7" placeholder="Search docs…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <Popover placement="bottom-end" render={() => <TemplateMenu type="doc" target={{}} />}>
+          <button className="btn btn-secondary btn-sm">
+            <LayoutTemplate size={14} /> From template
+          </button>
+        </Popover>
         <button className="btn btn-primary btn-sm" onClick={newDoc}>
           <Plus size={14} /> New Doc
         </button>

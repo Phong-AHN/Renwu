@@ -31,6 +31,7 @@ import {
   CircleDot,
   Lock,
   Share2,
+  LayoutTemplate,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useWorkspace, useWorkspaces } from '../../lib/hooks';
@@ -39,6 +40,7 @@ import type { Favorite, Folder, List, Space } from '../../lib/types';
 import { cn, copyToClipboard } from '../../lib/utils';
 import { MenuItem, Popover, Tooltip } from '../ui/Popover';
 import { ShareSpaceModal } from './ShareSpaceModal';
+import { TemplateMenu, saveAsTemplate } from '../library/Templates';
 import { ColorSwatches, SpaceIcon } from '../ui/misc';
 import { confirmDialog, promptDialog } from '../ui/Modal';
 import { useNotifications } from './Topbar';
@@ -79,6 +81,7 @@ export function Sidebar() {
     { to: '/dashboards', icon: <LayoutDashboard size={16} />, label: 'Dashboards', member: true },
     { to: '/goals', icon: <Target size={16} />, label: 'Goals', member: true },
     { to: '/timesheets', icon: <Clock size={16} />, label: 'Timesheets' },
+    { to: '/trash', icon: <Trash2 size={16} />, label: 'Trash', member: true },
   ].filter((n) => !(isGuest && n.member));
 
   const startResize = (e: React.MouseEvent) => {
@@ -180,12 +183,19 @@ export function Sidebar() {
             />
           ))}
           {!isGuest && (
-            <button
-              onClick={() => setCreate({ kind: 'space' })}
-              className="mt-0.5 flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg"
-            >
-              <Plus size={15} /> New Space
-            </button>
+            <div className="group/new mt-0.5 flex items-center">
+              <button
+                onClick={() => setCreate({ kind: 'space' })}
+                className="flex h-8 flex-1 items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg"
+              >
+                <Plus size={15} /> New Space
+              </button>
+              <Popover placement="right-start" render={() => <TemplateMenu type="space" target={{}} />}>
+                <button className="icon-btn h-7 w-7 opacity-0 group-hover/new:opacity-100" title="New Space from template">
+                  <LayoutTemplate size={14} />
+                </button>
+              </Popover>
+            </div>
           )}
         </Section>
       </div>
@@ -403,6 +413,9 @@ function SpaceNode({
                   <MenuItem icon={<Share2 size={15} />} onClick={() => (close(), setSharing(true))}>
                     Share & permissions
                   </MenuItem>
+                  <MenuItem icon={<LayoutTemplate size={15} />} onClick={() => (close(), saveAsTemplate('space', space.id, space.name))}>
+                    Save as template
+                  </MenuItem>
                   <MenuItem icon={<Pencil size={15} />} onClick={async () => {
                     close();
                     const name = await promptDialog({ title: 'Rename Space', defaultValue: space.name });
@@ -442,7 +455,7 @@ function SpaceNode({
                     if (
                       await confirmDialog({
                         title: `Delete "${space.name}"?`,
-                        message: 'This permanently deletes the Space with all its Folders, Lists and tasks.',
+                        message: 'The Space, its Folders, Lists and tasks move to the Trash. You can restore them for 30 days.',
                         confirmText: 'Delete',
                         danger: true,
                       })
@@ -471,6 +484,16 @@ function SpaceNode({
                   <MenuItem icon={<FolderIcon size={15} />} onClick={() => (close(), onCreate('folder'))}>
                     Folder
                   </MenuItem>
+                  <Popover placement="right-start" render={() => <TemplateMenu type="list" target={{ spaceId: space.id }} />}>
+                    <button className="menu-item">
+                      <LayoutTemplate size={15} className="text-fg-muted" /> <span className="flex-1">List from template</span> <ChevronRight size={13} className="text-fg-faint" />
+                    </button>
+                  </Popover>
+                  <Popover placement="right-start" render={() => <TemplateMenu type="folder" target={{ spaceId: space.id }} />}>
+                    <button className="menu-item">
+                      <LayoutTemplate size={15} className="text-fg-muted" /> <span className="flex-1">Folder from template</span> <ChevronRight size={13} className="text-fg-faint" />
+                    </button>
+                  </Popover>
                   <MenuItem
                     icon={<FileText size={15} />}
                     onClick={async () => {
@@ -546,11 +569,19 @@ function FolderNode({
                   <MenuItem icon={<Link2 size={15} />} onClick={() => (close(), copyToClipboard(`${location.origin}/f/${folder.id}`), toast.success('Link copied'))}>
                     Copy link
                   </MenuItem>
+                  <MenuItem icon={<LayoutTemplate size={15} />} onClick={() => (close(), saveAsTemplate('folder', folder.id, folder.name))}>
+                    Save as template
+                  </MenuItem>
+                  <Popover placement="right-start" render={() => <TemplateMenu type="list" target={{ spaceId: folder.spaceId, folderId: folder.id }} />}>
+                    <button className="menu-item">
+                      <LayoutTemplate size={15} className="text-fg-muted" /> <span className="flex-1">List from template</span> <ChevronRight size={13} className="text-fg-faint" />
+                    </button>
+                  </Popover>
                   <FavItem type="folder" id={folder.id} close={close} />
                   <div className="menu-sep" />
                   <MenuItem danger icon={<Trash2 size={15} />} onClick={async () => {
                     close();
-                    if (await confirmDialog({ title: `Delete "${folder.name}"?`, message: 'All Lists and tasks in this Folder will be deleted.', confirmText: 'Delete', danger: true }))
+                    if (await confirmDialog({ title: `Delete "${folder.name}"?`, message: 'The Folder and its Lists and tasks move to the Trash for 30 days.', confirmText: 'Delete', danger: true }))
                       mutate(() => api.del(`/folders/${folder.id}`), 'Folder deleted');
                   }}>
                     Delete
@@ -595,6 +626,9 @@ function ListNode({ list, depth, onStatuses }: { list: List; depth: number; onSt
                 if (name) mutate(() => api.patch(`/lists/${list.id}`, { name }));
               }}>
                 Rename
+              </MenuItem>
+              <MenuItem icon={<LayoutTemplate size={15} />} onClick={() => (close(), saveAsTemplate('list', list.id, list.name))}>
+                Save as template
               </MenuItem>
               <Popover
                 placement="right-start"
@@ -645,7 +679,7 @@ function ListNode({ list, depth, onStatuses }: { list: List; depth: number; onSt
               </MenuItem>
               <MenuItem danger icon={<Trash2 size={15} />} onClick={async () => {
                 close();
-                if (await confirmDialog({ title: `Delete "${list.name}"?`, message: 'All tasks in this List will be permanently deleted.', confirmText: 'Delete', danger: true })) {
+                if (await confirmDialog({ title: `Delete "${list.name}"?`, message: 'The List and its tasks move to the Trash for 30 days.', confirmText: 'Delete', danger: true })) {
                   await mutate(() => api.del(`/lists/${list.id}`), 'List deleted');
                   queryClient.invalidateQueries({ queryKey: ['tasks'] });
                   if (window.location.pathname.startsWith(`/l/${list.id}`)) navigate('/home');
