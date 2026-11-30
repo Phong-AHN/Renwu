@@ -90,6 +90,8 @@ export async function restoreTrash(itemId: string, actorId: string) {
     case 'task': {
       const root = snap.data.tasks[0]?.t;
       if (root && (await prisma.task.findUnique({ where: { id: root.id } }))) throw badRequest('This task already exists');
+      if (root?.externalId && (await prisma.task.findFirst({ where: { workspaceId: item.workspaceId, externalId: root.externalId } })))
+        throw badRequest('This task was imported again from ClickUp after it was deleted — the copy in the Trash is no longer needed.');
       result = await writeSnapshot(snap, { listId: root?.listId, parentId: root?.parentId ?? null }, o);
       break;
     }
