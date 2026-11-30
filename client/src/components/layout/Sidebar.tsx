@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -77,7 +78,7 @@ export function Sidebar({ drawer }: { drawer?: boolean } = {}) {
   const nav = [
     { to: '/home', icon: <Home size={16} />, label: 'Home' },
     { to: '/inbox', icon: <Inbox size={16} />, label: 'Inbox', badge: unread },
-    { to: '/chat', icon: <MessageCircle size={16} />, label: 'Chat', member: true },
+    ...(FEATURES.chat ? [{ to: '/chat', icon: <MessageCircle size={16} />, label: 'Chat', member: true }] : []),
     { to: '/docs', icon: <FileText size={16} />, label: 'Docs' },
     { to: '/dashboards', icon: <LayoutDashboard size={16} />, label: 'Dashboards', member: true },
     { to: '/goals', icon: <Target size={16} />, label: 'Goals', member: true },

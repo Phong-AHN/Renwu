@@ -462,6 +462,8 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
   const [manual, setManual] = useState('');
   const [note, setNote] = useState('');
   const [tags, setTags] = useState('');
+  const [day, setDay] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [startAt, setStartAt] = useState('');
   useEffect(() => {
     if (!isRunning) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
@@ -485,11 +487,23 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
   const addManual = async () => {
     const minutes = parseDuration(manual);
     if (!minutes) return toast.error('Enter a duration like 1h 30m');
+    if (!day) return toast.error('Choose the day');
+    // Start time: the one entered; otherwise today ends "now", other days start at 9:00.
+    const [y, m, d] = day.split('-').map(Number);
+    const start = new Date(y, m - 1, d, 9, 0, 0, 0);
+    if (startAt) {
+      const [h, mi] = startAt.split(':').map(Number);
+      start.setHours(h || 0, mi || 0, 0, 0);
+    } else if (day === format(new Date(), 'yyyy-MM-dd')) {
+      start.setTime(Date.now() - minutes * 60_000);
+    }
+    if (start.getTime() > Date.now()) return toast.error('Time can’t be logged in the future');
     try {
-      await api.post(`/tasks/${task.id}/time`, { duration: minutes * 60, description: note, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
+      await api.post(`/tasks/${task.id}/time`, { duration: minutes * 60, startedAt: start.toISOString(), description: note, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
       setManual('');
       setNote('');
       setTags('');
+      setStartAt('');
       refresh();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -515,6 +529,16 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
                 <button className="btn btn-primary" onClick={addManual}>
                   Add
                 </button>
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <label className="flex-1">
+                  <span className="mb-0.5 block text-[11px] text-fg-faint">Date</span>
+                  <input type="date" className="input h-8 text-xs" value={day} max={format(new Date(), 'yyyy-MM-dd')} onChange={(e) => setDay(e.target.value)} />
+                </label>
+                <label className="w-[110px]">
+                  <span className="mb-0.5 block text-[11px] text-fg-faint">Start (optional)</span>
+                  <input type="time" className="input h-8 text-xs" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
+                </label>
               </div>
               <input className="input mt-2" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <input className="input mt-2" placeholder="Tags, comma separated (optional)" value={tags} onChange={(e) => setTags(e.target.value)} />

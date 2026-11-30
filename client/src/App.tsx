@@ -1,3 +1,4 @@
+import { FEATURES } from './lib/features';
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './store/auth';
@@ -60,7 +61,7 @@ export default function App() {
           <Route path="dashboards/:id" element={<DashboardPage />} />
           <Route path="goals" element={<GoalsPage />} />
           <Route path="goals/:id" element={<GoalPage />} />
-          <Route path="chat/:channelId?" element={<ChatPage />} />
+          <Route path="chat/:channelId?" element={FEATURES.chat ? <ChatPage /> : <Navigate to="/home" replace />} />
           <Route path="timesheets" element={<TimesheetsPage />} />
           <Route path="settings/:tab?" element={<SettingsPage />} />
           <Route path="trash" element={<TrashPage />} />

@@ -1,3 +1,4 @@
+import { FEATURES } from '../lib/features';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -266,12 +267,12 @@ export default function HomePage() {
           </Card>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className={cn('mt-5 grid grid-cols-2 gap-3', FEATURES.chat ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
           {[
             { to: '/docs', icon: <FileText size={18} />, label: 'Docs', hint: 'Wikis & knowledge' },
             { to: '/dashboards', icon: <LayoutDashboard size={18} />, label: 'Dashboards', hint: 'Reporting at a glance' },
             { to: '/goals', icon: <Target size={18} />, label: 'Goals', hint: 'Track OKRs & targets' },
-            { to: '/chat', icon: <Send size={18} />, label: 'Chat', hint: 'Talk with your team' },
+            ...(FEATURES.chat ? [{ to: '/chat', icon: <Send size={18} />, label: 'Chat', hint: 'Talk with your team' }] : []),
           ].map((x) => (
             <Link key={x.to} to={x.to} className="card flex items-center gap-3 p-4 transition-shadow hover:shadow-md">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-soft text-primary">{x.icon}</span>

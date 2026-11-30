@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -77,7 +78,7 @@ export function CommandPalette() {
     const nav: Item[] = [
       { id: 'nav-home', section: 'Navigation', icon: <Home size={15} />, label: 'Home', run: go('/home') },
       { id: 'nav-inbox', section: 'Navigation', icon: <Inbox size={15} />, label: 'Inbox', run: go('/inbox') },
-      { id: 'nav-chat', section: 'Navigation', icon: <MessageCircle size={15} />, label: 'Chat', run: go('/chat') },
+      ...(FEATURES.chat ? [{ id: 'nav-chat', section: 'Navigation', icon: <MessageCircle size={15} />, label: 'Chat', run: go('/chat') }] : []),
       { id: 'nav-docs', section: 'Navigation', icon: <FileText size={15} />, label: 'Docs', run: go('/docs') },
       { id: 'nav-dash', section: 'Navigation', icon: <LayoutDashboard size={15} />, label: 'Dashboards', run: go('/dashboards') },
       { id: 'nav-goals', section: 'Navigation', icon: <Target size={15} />, label: 'Goals', run: go('/goals') },

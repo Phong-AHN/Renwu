@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useIsMobile } from '../../lib/useMediaQuery';
 import { NotepadButton, RemindersButton } from './PersonalTools';
 import { useEffect, useState } from 'react';
@@ -155,9 +156,11 @@ export function Topbar() {
             <MenuItem icon={<Target size={15} />} onClick={() => (close(), navigate('/goals?new=1'))}>
               Goal
             </MenuItem>
-            <MenuItem icon={<Hash size={15} />} onClick={() => (close(), navigate('/chat?new=1'))}>
-              Channel
-            </MenuItem>
+            {FEATURES.chat && (
+              <MenuItem icon={<Hash size={15} />} onClick={() => (close(), navigate('/chat?new=1'))}>
+                Channel
+              </MenuItem>
+            )}
           </div>
         )}
       >

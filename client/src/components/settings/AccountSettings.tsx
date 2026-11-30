@@ -1,3 +1,4 @@
+import { FEATURES } from '../../lib/features';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -99,7 +100,7 @@ export function NotificationSettings() {
         </div>
         <Toggle on={data.email} disabled={!data.emailAvailable} onChange={(v) => save({ email: v })} />
       </div>
-      {TYPES.map(([k, l]) => (
+      {TYPES.filter(([k]) => FEATURES.chat || !['dm', 'chat_mention', 'chat_reply'].includes(k)).map(([k, l]) => (
         <div key={k} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
           <span className="flex-1 text-[13px]">{l}</span>
           <Toggle on={!data.muted.includes(k)} onChange={(v) => save({ muted: v ? data.muted.filter((x) => x !== k) : [...data.muted, k] })} />
