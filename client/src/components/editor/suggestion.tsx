@@ -1,19 +1,10 @@
+import { pickImage, isYoutube } from './media';
+import { toast } from 'sonner';
 import { forwardRef, useEffect, useImperativeHandle, useState, type ReactNode } from 'react';
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import { ReactRenderer } from '@tiptap/react';
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
-import {
-  CheckSquare,
-  Code2,
-  Heading1,
-  Heading2,
-  Heading3,
-  List,
-  ListOrdered,
-  Minus,
-  Quote,
-  Type,
-} from 'lucide-react';
+import { CheckSquare, Code2, Heading1, Heading2, Heading3, List, ListOrdered, Minus, Quote, Type, Image as ImageIcon, Table as TableIcon, Youtube } from 'lucide-react';
 import type { Member } from '../../lib/types';
 import { cn } from '../../lib/utils';
 import { Avatar } from '../ui/Avatar';
@@ -112,6 +103,19 @@ const SLASH_ITEMS: SlashItem[] = [
   { title: 'Quote', hint: 'Capture a quote', icon: <Quote size={15} />, run: (e, r) => e.chain().focus().deleteRange(r).toggleBlockquote().run() },
   { title: 'Code block', hint: 'Code snippet', icon: <Code2 size={15} />, run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
   { title: 'Divider', hint: 'Horizontal line', icon: <Minus size={15} />, run: (e, r) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
+  { title: 'Image', hint: 'Upload a picture', icon: <ImageIcon size={15} />, run: (e, r) => (e.chain().focus().deleteRange(r).run(), pickImage(e)) },
+  { title: 'Table', hint: '3 × 3 table', icon: <TableIcon size={15} />, run: (e, r) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  {
+    title: 'YouTube video',
+    hint: 'Embed a video',
+    icon: <Youtube size={15} />,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      const url = window.prompt('YouTube link');
+      if (url && isYoutube(url)) e.chain().focus().setYoutubeVideo({ src: url.trim() }).run();
+      else if (url) toast.error('That doesn’t look like a YouTube link');
+    },
+  },
 ];
 
 const SlashList = forwardRef<SuggestionListHandle, SuggestionProps<SlashItem>>(function SlashList(props, ref) {

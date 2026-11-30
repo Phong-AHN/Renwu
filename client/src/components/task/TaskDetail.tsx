@@ -31,6 +31,7 @@ import {
   Repeat,
   LayoutTemplate,
   Merge,
+  Globe,
 } from 'lucide-react';
 import { api, errorMessage, getSocket, onSocket, queryClient } from '../../lib/api';
 import { taskActions, useMe, useTaskDetail, useWorkspace } from '../../lib/hooks';
@@ -51,6 +52,7 @@ import { ActivityPanel } from './ActivityPanel';
 import { TypeIcon, TypeMenu } from '../library/TaskTypes';
 import { RecurrenceControl } from '../library/Recurrence';
 import { saveAsTemplate } from '../library/Templates';
+import { PublicLinkPanel } from '../library/DocExtras';
 import { CreateFieldModal } from './CreateFieldModal';
 
 function Prop({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
@@ -257,6 +259,11 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
               <MenuItem icon={<Hash size={15} />} onClick={() => (close(), copyToClipboard(cid), toast.success('ID copied'))}>
                 Copy ID
               </MenuItem>
+              <Popover placement="left-start" render={() => <PublicLinkPanel kind="tasks" id={task.id} token={task.publicToken} />}>
+                <button className="menu-item">
+                  <Globe size={15} className={task.publicToken ? 'text-[#00B884]' : 'text-fg-muted'} /> <span className="flex-1">Share publicly</span> <ChevronRight size={13} className="text-fg-faint" />
+                </button>
+              </Popover>
               <MenuItem icon={<Copy size={15} />} onClick={async () => {
                 close();
                 const t = await taskActions.duplicate(task);

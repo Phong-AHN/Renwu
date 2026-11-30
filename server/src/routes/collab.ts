@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, forbidden, htmlToText } from '../lib/core.js';
 import { authorize, requireMember, listScope, visibleSpaceIds, docScope } from '../lib/access.js';
-import { invalidate, emitToWorkspace } from '../lib/realtime.js';
+import { invalidate, emitToWorkspace, emitToUser } from '../lib/realtime.js';
 import { broadcastTask, notifyUsers, taskAudience, addWatchers, mentionIds, emitTaskEvent } from '../lib/tasks.js';
 
 /** Comments, notifications, search and chat. */
@@ -197,36 +197,84 @@ router.get('/search', async (req, res) => {
 
 /* ----------------------------- Chat ----------------------------- */
 
+const attachmentSchema = z.object({ name: z.string().max(255), url: z.string().regex(/^\/uploads\/[\w.-]+$/), size: z.number().int().min(0), mimeType: z.string().max(120) });
+const msgOut = <T extends { reactions: string; attachments: string }>(m: T) => ({ ...m, reactions: parseJSON(m.reactions, {}), attachments: parseJSON(m.attachments, []) });
+
 router.get('/chat/channels', async (req, res) => {
   const workspaceId = String(req.query.workspaceId || '');
   await requireMember(req.userId, workspaceId, { notGuest: true });
+  // Public channels + private channels and DMs the user belongs to.
   const channels = await prisma.chatChannel.findMany({
-    where: { workspaceId },
+    where: { workspaceId, OR: [{ type: 'channel' }, { members: { some: { userId: req.userId } } }] },
     orderBy: { createdAt: 'asc' },
     include: {
-      messages: { orderBy: { createdAt: 'desc' }, take: 1, include: { user: { select: userSelect } } },
+      messages: { where: { parentId: null }, orderBy: { createdAt: 'desc' }, take: 1, include: { user: { select: userSelect } } },
+      members: { include: { user: { select: userSelect } } },
       _count: { select: { messages: true } },
     },
   });
-  res.json(channels);
+  const out = [];
+  for (const c of channels) {
+    const mine = c.members.find((m) => m.userId === req.userId);
+    const unread = await prisma.chatMessage.count({
+      where: { channelId: c.id, userId: { not: req.userId }, ...(mine?.lastReadAt ? { createdAt: { gt: mine.lastReadAt } } : c.type === 'channel' ? { id: '__none__' } : {}) },
+    });
+    out.push({
+      ...c,
+      messages: c.messages.map(msgOut),
+      members: c.members.map((m) => m.user),
+      unread,
+    });
+  }
+  res.json(out);
 });
 
 router.post('/chat/channels', async (req, res) => {
   const body = z
-    .object({ workspaceId: z.string(), name: z.string().trim().min(1), description: z.string().default('') })
+    .object({ workspaceId: z.string(), name: z.string().trim().min(1).max(80), description: z.string().max(300).default(''), private: z.boolean().default(false), memberIds: z.array(z.string()).max(200).default([]) })
     .parse(req.body);
   await requireMember(req.userId, body.workspaceId, { notGuest: true });
+  const valid = body.private
+    ? (await prisma.workspaceMember.findMany({ where: { workspaceId: body.workspaceId, userId: { in: [...body.memberIds, req.userId] } }, select: { userId: true } })).map((m) => m.userId)
+    : [];
   const channel = await prisma.chatChannel.create({
-    data: { ...body, name: body.name.toLowerCase().replace(/\s+/g, '-') },
+    data: {
+      workspaceId: body.workspaceId,
+      name: body.name.toLowerCase().replace(/\s+/g, '-'),
+      description: body.description,
+      type: body.private ? 'private' : 'channel',
+      members: body.private ? { create: valid.map((userId) => ({ userId })) } : undefined,
+    },
   });
   invalidate(body.workspaceId, [['channels', body.workspaceId]], req.socketId);
   res.json(channel);
 });
 
+/** Open (or create) the direct-message conversation with another member. */
+router.post('/chat/dm', async (req, res) => {
+  const { workspaceId, userId } = z.object({ workspaceId: z.string(), userId: z.string() }).parse(req.body);
+  await requireMember(req.userId, workspaceId, { notGuest: true });
+  await requireMember(userId, workspaceId);
+  const ids = [...new Set([req.userId, userId])].sort();
+  const name = `dm-${ids.join('-')}`;
+  let channel = await prisma.chatChannel.findFirst({ where: { workspaceId, type: 'dm', name } });
+  if (!channel) {
+    channel = await prisma.chatChannel.create({ data: { workspaceId, type: 'dm', name, members: { create: ids.map((u) => ({ userId: u })) } } });
+    for (const u of ids) emitToUser(u, 'invalidate', { keys: [['channels', workspaceId]] });
+  }
+  res.json(channel);
+});
+
 router.patch('/chat/channels/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'channel', req.params.id);
-  const body = z.object({ name: z.string().trim().min(1).optional(), description: z.string().optional() }).parse(req.body);
-  const c = await prisma.chatChannel.update({ where: { id: req.params.id }, data: body });
+  const body = z.object({ name: z.string().trim().min(1).optional(), description: z.string().optional(), memberIds: z.array(z.string()).optional() }).parse(req.body);
+  const { memberIds, ...data } = body;
+  const c = await prisma.chatChannel.update({ where: { id: req.params.id }, data });
+  if (memberIds && c.type === 'private') {
+    const valid = (await prisma.workspaceMember.findMany({ where: { workspaceId, userId: { in: [...memberIds, req.userId] } }, select: { userId: true } })).map((m) => m.userId);
+    await prisma.chatChannelMember.deleteMany({ where: { channelId: c.id, userId: { notIn: valid } } });
+    await prisma.chatChannelMember.createMany({ data: valid.map((userId) => ({ channelId: c.id, userId })), skipDuplicates: true });
+  }
   invalidate(workspaceId, [['channels', workspaceId]], req.socketId);
   res.json(c);
 });
@@ -238,35 +286,72 @@ router.delete('/chat/channels/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+router.post('/chat/channels/:id/read', async (req, res) => {
+  await authorize(req.userId, 'channel', req.params.id);
+  await prisma.chatChannelMember.upsert({
+    where: { channelId_userId: { channelId: req.params.id, userId: req.userId } },
+    create: { channelId: req.params.id, userId: req.userId, lastReadAt: new Date() },
+    update: { lastReadAt: new Date() },
+  });
+  res.json({ ok: true });
+});
+
+const withThreads = async <T extends { id: string }>(rows: T[]) => {
+  const counts = await prisma.chatMessage.groupBy({ by: ['parentId'], where: { parentId: { in: rows.map((r) => r.id) } }, _count: { _all: true }, _max: { createdAt: true } });
+  return rows.map((r) => {
+    const c = counts.find((x) => x.parentId === r.id);
+    return { ...r, replyCount: c?._count._all ?? 0, lastReplyAt: c?._max.createdAt ?? null };
+  });
+};
+
 router.get('/chat/channels/:id/messages', async (req, res) => {
   await authorize(req.userId, 'channel', req.params.id);
   const messages = await prisma.chatMessage.findMany({
-    where: { channelId: req.params.id },
+    where: { channelId: req.params.id, parentId: null },
     include: { user: { select: userSelect } },
     orderBy: { createdAt: 'desc' },
     take: 200,
   });
-  res.json(messages.reverse().map((m) => ({ ...m, reactions: parseJSON(m.reactions, {}) })));
+  res.json((await withThreads(messages.reverse())).map(msgOut));
+});
+
+router.get('/chat/messages/:id/replies', async (req, res) => {
+  await authorize(req.userId, 'message', req.params.id);
+  const root = await prisma.chatMessage.findUniqueOrThrow({ where: { id: req.params.id }, include: { user: { select: userSelect } } });
+  const replies = await prisma.chatMessage.findMany({ where: { parentId: root.id }, include: { user: { select: userSelect } }, orderBy: { createdAt: 'asc' } });
+  res.json({ root: msgOut(root), replies: replies.map(msgOut) });
 });
 
 router.post('/chat/channels/:id/messages', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'channel', req.params.id);
-  const { body } = z.object({ body: z.string().min(1) }).parse(req.body);
+  const body = z.object({ body: z.string().default(''), parentId: z.string().nullable().optional(), attachments: z.array(attachmentSchema).max(10).default([]) }).parse(req.body);
+  if (!body.body.replace(/<[^>]+>/g, '').trim() && !body.attachments.length) throw badRequest('Write a message or attach a file');
+  let root: { id: string; userId: string } | null = null;
+  if (body.parentId) {
+    root = await prisma.chatMessage.findFirst({ where: { id: body.parentId, channelId: req.params.id }, select: { id: true, userId: true } });
+    if (!root) throw badRequest('Invalid thread');
+  }
   const msg = await prisma.chatMessage.create({
-    data: { channelId: req.params.id, userId: req.userId, body },
-    include: { user: { select: userSelect }, channel: { select: { name: true } } },
+    data: { channelId: req.params.id, userId: req.userId, body: body.body, parentId: root?.id ?? null, attachments: JSON.stringify(body.attachments) },
+    include: { user: { select: userSelect }, channel: { select: { name: true, type: true, members: { select: { userId: true } } } } },
   });
-  const mentioned = mentionIds(body);
-  await notifyUsers({
-    workspaceId,
-    actorId: req.userId,
-    type: 'chat_mention',
-    text: `mentioned you in #${msg.channel.name}: "${htmlToText(body, 100)}"`,
-    userIds: mentioned,
+  const preview = htmlToText(body.body, 100) || `sent ${body.attachments.length} file(s)`;
+  const where = msg.channel.type === 'dm' ? 'a direct message' : `#${msg.channel.name}`;
+  await notifyUsers({ workspaceId, actorId: req.userId, type: 'chat_mention', text: `mentioned you in ${where}: "${preview}"`, userIds: mentionIds(body.body) });
+  if (msg.channel.type === 'dm')
+    await notifyUsers({ workspaceId, actorId: req.userId, type: 'dm', text: `sent you a message: "${preview}"`, userIds: msg.channel.members.map((m) => m.userId) });
+  if (root && root.userId !== req.userId)
+    await notifyUsers({ workspaceId, actorId: req.userId, type: 'chat_reply', text: `replied in a thread in ${where}: "${preview}"`, userIds: [root.userId] });
+  // Sending counts as reading.
+  await prisma.chatChannelMember.upsert({
+    where: { channelId_userId: { channelId: req.params.id, userId: req.userId } },
+    create: { channelId: req.params.id, userId: req.userId, lastReadAt: new Date() },
+    update: { lastReadAt: new Date() },
   });
   emitToWorkspace(workspaceId, 'chat:message', { channelId: req.params.id }, req.socketId);
-  invalidate(workspaceId, [['messages', req.params.id], ['channels', workspaceId]], req.socketId);
-  res.json({ ...msg, reactions: {} });
+  invalidate(workspaceId, [['messages', req.params.id], ['channels', workspaceId], ...(root ? [['thread', root.id]] : [])], req.socketId);
+  const { channel: _c, ...rest } = msg;
+  res.json(msgOut(rest));
 });
 
 router.patch('/chat/messages/:id', async (req, res) => {
@@ -275,8 +360,8 @@ router.patch('/chat/messages/:id', async (req, res) => {
   const m = await prisma.chatMessage.findUniqueOrThrow({ where: { id: req.params.id } });
   if (m.userId !== req.userId) throw forbidden('You can only edit your own messages');
   const updated = await prisma.chatMessage.update({ where: { id: m.id }, data: { body } });
-  invalidate(workspaceId, [['messages', m.channelId]], req.socketId);
-  res.json(updated);
+  invalidate(workspaceId, [['messages', m.channelId], ...(m.parentId ? [['thread', m.parentId]] : [])], req.socketId);
+  res.json(msgOut(updated));
 });
 
 router.delete('/chat/messages/:id', async (req, res) => {
@@ -284,7 +369,7 @@ router.delete('/chat/messages/:id', async (req, res) => {
   const m = await prisma.chatMessage.findUniqueOrThrow({ where: { id: req.params.id } });
   if (m.userId !== req.userId) throw forbidden('You can only delete your own messages');
   await prisma.chatMessage.delete({ where: { id: m.id } });
-  invalidate(workspaceId, [['messages', m.channelId], ['channels', workspaceId]], req.socketId);
+  invalidate(workspaceId, [['messages', m.channelId], ['channels', workspaceId], ...(m.parentId ? [['thread', m.parentId]] : [])], req.socketId);
   res.json({ ok: true });
 });
 
@@ -294,7 +379,7 @@ router.post('/chat/messages/:id/reactions', async (req, res) => {
   const m = await prisma.chatMessage.findUniqueOrThrow({ where: { id: req.params.id } });
   const reactions = toggleReaction(m.reactions, emoji, req.userId);
   await prisma.chatMessage.update({ where: { id: m.id }, data: { reactions: JSON.stringify(reactions) } });
-  invalidate(workspaceId, [['messages', m.channelId]], req.socketId);
+  invalidate(workspaceId, [['messages', m.channelId], ...(m.parentId ? [['thread', m.parentId]] : [])], req.socketId);
   res.json({ reactions });
 });
 

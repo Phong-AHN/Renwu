@@ -252,3 +252,15 @@
 .no-scrollbar {
   scrollbar-width: none;
 }
+
+/* Editor media: images, tables, video embeds */
+.rich img.rich-img { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); }
+.rich img.rich-img.ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.rich table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 6px 0; overflow: hidden; }
+.rich td, .rich th { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; position: relative; min-width: 60px; }
+.rich th { background: var(--subtle); font-weight: 600; text-align: left; }
+.rich td > p, .rich th > p { margin: 0; }
+.rich .selectedCell::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--primary) 12%, transparent); pointer-events: none; }
+.rich .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--primary); pointer-events: none; }
+.rich.resize-cursor, .ProseMirror.resize-cursor { cursor: col-resize; }
+.rich div[data-youtube-video] iframe, .rich iframe[src*="youtube"] { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; height: auto; border-radius: 8px; border: 0; }

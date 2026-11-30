@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronRight, FileText, Link2, MoreHorizontal, Plus, Star, Trash2, Check, Loader2, LayoutTemplate } from 'lucide-react';
+import { ChevronRight, FileText, Link2, MoreHorizontal, Plus, Star, Trash2, Check, Loader2, LayoutTemplate, Globe, History, MessageSquare } from 'lucide-react';
 import { api, queryClient } from '../lib/api';
 import { useWorkspace } from '../lib/hooks';
 import type { Doc, DocSummary } from '../lib/types';
@@ -12,6 +12,7 @@ import { RichEditor } from '../components/editor/RichEditor';
 import { Avatar } from '../components/ui/Avatar';
 import { MenuItem, Popover } from '../components/ui/Popover';
 import { saveAsTemplate } from '../components/library/Templates';
+import { DocComments, DocHistoryModal, PublicLinkPanel } from '../components/library/DocExtras';
 import { PageLoader, SpaceIcon } from '../components/ui/misc';
 import { confirmDialog } from '../components/ui/Modal';
 import { createDoc, useDocs } from '../lib/docs';
@@ -27,6 +28,8 @@ export default function DocPage() {
   const { data: doc, isLoading } = useQuery({ queryKey: ['doc', id], queryFn: () => api.get<Doc>(`/docs/${id}`), enabled: !!id });
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [history, setHistory] = useState(false);
+  const [showComments, setShowComments] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastContent = useRef<string>('');
 
@@ -145,6 +148,17 @@ export default function DocPage() {
               `Edited ${timeAgo(doc.updatedAt)}`
             )}
           </span>
+          <Popover placement="bottom-end" render={() => <PublicLinkPanel kind="docs" id={doc.id} token={doc.publicToken} />}>
+            <button className="btn btn-ghost btn-sm" title="Share">
+              <Globe size={14} className={doc.publicToken ? 'text-[#00B884]' : ''} /> Share
+            </button>
+          </Popover>
+          <button className="icon-btn" title="Version history" onClick={() => setHistory(true)}>
+            <History size={15} />
+          </button>
+          <button className={cn('icon-btn', showComments && 'bg-active text-primary')} title="Comments" onClick={() => setShowComments(!showComments)}>
+            <MessageSquare size={15} />
+          </button>
           <button className="icon-btn" onClick={toggleFav}>
             <Star size={15} className={cn(isFav && 'fill-[#F8AE00] text-[#F8AE00]')} />
           </button>
@@ -180,6 +194,8 @@ export default function DocPage() {
             </button>
           </Popover>
         </div>
+        {history && <DocHistoryModal docId={doc.id} onClose={() => setHistory(false)} />}
+        <div className="flex min-h-0 flex-1">
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[820px] px-10 pt-12 pb-32">
             <Popover
@@ -217,6 +233,8 @@ export default function DocPage() {
             </div>
             <RichEditor key={doc.id} value={doc.content} onChange={queueContent} placeholder="Start writing, or type '/' for blocks…" className="min-h-[300px] text-[15px]" />
           </div>
+        </div>
+        {showComments && <DocComments docId={doc.id} onClose={() => setShowComments(false)} />}
         </div>
       </div>
     </div>

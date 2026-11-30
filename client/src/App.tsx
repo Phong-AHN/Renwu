@@ -19,6 +19,8 @@ const ChatPage = lazy(() => import('./pages/Chat'));
 const TimesheetsPage = lazy(() => import('./pages/Timesheets'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const TrashPage = lazy(() => import('./pages/Trash'));
+const PublicDoc = lazy(() => import('./pages/PublicView').then((m) => ({ default: m.PublicDoc })));
+const PublicTask = lazy(() => import('./pages/PublicView').then((m) => ({ default: m.PublicTask })));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const token = useAuth((s) => s.token);
@@ -31,6 +33,8 @@ export default function App() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
+        <Route path="/p/doc/:token" element={<PublicDoc />} />
+        <Route path="/p/task/:token" element={<PublicTask />} />
         <Route path="/login" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="login" />} />
         <Route path="/register" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="register" />} />
         <Route

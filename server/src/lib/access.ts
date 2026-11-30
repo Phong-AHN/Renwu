@@ -206,6 +206,15 @@ async function spaceOf(kind: EntityKind, id: string): Promise<string | null | un
   }
 }
 
+async function assertChannelAccess(userId: string, kind: 'channel' | 'message', id: string) {
+  const channelId = kind === 'channel' ? id : (await prisma.chatMessage.findUnique({ where: { id }, select: { channelId: true } }))?.channelId;
+  if (!channelId) return;
+  const ch = await prisma.chatChannel.findUnique({ where: { id: channelId }, select: { type: true } });
+  if (!ch || ch.type === 'channel') return;
+  const member = await prisma.chatChannelMember.findUnique({ where: { channelId_userId: { channelId, userId } } });
+  if (!member) throw notFound('Channel');
+}
+
 const GUEST_BLOCKED = new Set<EntityKind>(['goal', 'target', 'dashboard', 'widget', 'channel', 'message']);
 
 async function assertSpaceAccess(userId: string, role: string, kind: EntityKind, id: string) {
@@ -233,6 +242,7 @@ export async function authorize(userId: string, kind: EntityKind, id: string, op
   if (opts.admin && !isAdminRole(m.role)) throw forbidden('Admin permission required');
   if (opts.manage && m.role === 'guest') throw forbidden('Guests cannot change Spaces, Folders, Lists or settings');
   if (!isAdminRole(m.role)) await assertSpaceAccess(userId, m.role, kind, id);
+  if (kind === 'channel' || kind === 'message') await assertChannelAccess(userId, kind, id);
   return workspaceId;
 }
 

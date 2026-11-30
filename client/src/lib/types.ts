@@ -272,6 +272,7 @@ export interface Relation {
 }
 
 export interface TaskDetail extends Task {
+  publicToken?: string | null;
   subtasks: Task[];
   checklists: Checklist[];
   attachments: Attachment[];
@@ -357,6 +358,7 @@ export interface DocSummary {
 export interface Doc extends DocSummary {
   content: string;
   parent: { id: string; title: string } | null;
+  publicToken?: string | null;
 }
 
 export interface Widget {
@@ -424,8 +426,17 @@ export interface Channel {
   id: string;
   name: string;
   description: string;
+  type: 'channel' | 'private' | 'dm';
+  members?: User[];
+  unread?: number;
   messages: Message[];
   _count: { messages: number };
+}
+export interface ChatAttachment {
+  name: string;
+  url: string;
+  size: number;
+  mimeType: string;
 }
 export interface Message {
   id: string;
@@ -434,6 +445,10 @@ export interface Message {
   user: User;
   body: string;
   reactions: Record<string, string[]>;
+  attachments: ChatAttachment[];
+  parentId: string | null;
+  replyCount?: number;
+  lastReplyAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

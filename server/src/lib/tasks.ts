@@ -145,6 +145,7 @@ export async function loadTaskDetail(id: string) {
 
   return {
     ...serializeTask(base),
+    publicToken: base.publicToken,
     subtasks: subtasks.map(serializeTask),
     checklists,
     attachments,

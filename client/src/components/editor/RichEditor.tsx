@@ -8,7 +8,16 @@ import Highlight from '@tiptap/extension-highlight';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Mention from '@tiptap/extension-mention';
-import { Bold, Code, Highlighter, Italic, Link2, List, ListOrdered, Strikethrough, Underline as UnderlineIcon, CheckSquare, Heading2 } from 'lucide-react';
+import Image from '@tiptap/extension-image';
+import Table from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableHeader from '@tiptap/extension-table-header';
+import TableCell from '@tiptap/extension-table-cell';
+import TextStyle from '@tiptap/extension-text-style';
+import { Color } from '@tiptap/extension-color';
+import Youtube from '@tiptap/extension-youtube';
+import { insertImages } from './media';
+import { Baseline, Bold, Code, Highlighter, Italic, Link2, List, ListOrdered, Strikethrough, Underline as UnderlineIcon, CheckSquare, Heading2 } from 'lucide-react';
 import { SlashCommand, MentionList, popupRenderer } from './suggestion';
 import { getWorkspaceData } from '../../lib/hooks';
 import { cn } from '../../lib/utils';
@@ -58,6 +67,14 @@ export function RichEditor({
       Highlight,
       TaskList,
       TaskItem.configure({ nested: true }),
+      Image.configure({ allowBase64: false, HTMLAttributes: { class: 'rich-img' } }),
+      Table.configure({ resizable: true }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      TextStyle,
+      Color,
+      Youtube.configure({ nocookie: true, width: 640, height: 360, modestBranding: true }),
       ...(slash ? [SlashCommand] : []),
       ...(mentions
         ? [
@@ -89,6 +106,20 @@ export function RichEditor({
     autofocus: autofocus ? 'end' : false,
     editorProps: {
       attributes: { class: cn('rich', compact && 'rich-compact', className) },
+      // Paste or drop images: upload them and insert at the cursor / drop point.
+      handlePaste: (_view, event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (!editable || !files.some((f) => f.type.startsWith('image/')) || !editorInstance.current) return false;
+        void insertImages(editorInstance.current, files);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const files = Array.from((event as DragEvent).dataTransfer?.files ?? []);
+        if (!editable || !files.some((f) => f.type.startsWith('image/')) || !editorInstance.current) return false;
+        const pos = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;
+        void insertImages(editorInstance.current, files, pos);
+        return true;
+      },
       handleKeyDown: (_view, event) => {
         if (cb.current.onSubmit && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
           cb.current.onSubmit(editorInstance.current?.getHTML() ?? '');
@@ -152,6 +183,7 @@ export function RichEditor({
           <FmtBtn on={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()} icon={<Strikethrough size={14} />} />
           <FmtBtn on={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()} icon={<Code size={14} />} />
           <FmtBtn on={editor.isActive('highlight')} onClick={() => editor.chain().focus().toggleHighlight().run()} icon={<Highlighter size={14} />} />
+          <ColorBtn editor={editor} />
           <span className="mx-0.5 h-4 w-px bg-line" />
           <FmtBtn on={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} icon={<Heading2 size={14} />} />
           <FmtBtn on={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} icon={<List size={14} />} />
@@ -166,6 +198,16 @@ export function RichEditor({
             }}
             icon={<Link2 size={14} />}
           />
+          {editor.isActive('table') && (
+            <>
+              <span className="mx-0.5 h-4 w-px bg-line" />
+              <TableBtn label="+ Row" onClick={() => editor.chain().focus().addRowAfter().run()} />
+              <TableBtn label="+ Col" onClick={() => editor.chain().focus().addColumnAfter().run()} />
+              <TableBtn label="− Row" onClick={() => editor.chain().focus().deleteRow().run()} />
+              <TableBtn label="− Col" onClick={() => editor.chain().focus().deleteColumn().run()} />
+              <TableBtn label="Delete table" onClick={() => editor.chain().focus().deleteTable().run()} />
+            </>
+          )}
         </BubbleMenu>
       )}
       <EditorContent editor={editor} />
@@ -186,6 +228,35 @@ function FmtBtn({ on, onClick, icon }: { on: boolean; onClick: () => void; icon:
   );
 }
 
+const TEXT_COLORS = ['#E44C4C', '#E16B16', '#F8AE00', '#00B884', '#0AB4FF', '#7B68EE', '#FF5C93', '#87909E'];
+
+function ColorBtn({ editor }: { editor: Editor }) {
+  const current = editor.getAttributes('textStyle').color as string | undefined;
+  return (
+    <span className="group/color relative">
+      <button type="button" onMouseDown={(e) => e.preventDefault()} className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg" title="Text color">
+        <Baseline size={14} style={{ color: current }} />
+      </button>
+      <span className="absolute top-full left-0 z-10 hidden gap-1 rounded-lg border border-line bg-surface p-1.5 shadow-pop group-hover/color:flex">
+        {TEXT_COLORS.map((c) => (
+          <button key={c} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().setColor(c).run()} className="h-5 w-5 rounded-full border border-black/10" style={{ background: c }} />
+        ))}
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus().unsetColor().run()} className="h-5 rounded px-1 text-[11px] text-fg-muted hover:bg-hover">
+          Reset
+        </button>
+      </span>
+    </span>
+  );
+}
+
+function TableBtn({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick} className="h-7 rounded-md px-1.5 text-[11px] font-medium text-fg-muted hover:bg-hover hover:text-fg">
+      {label}
+    </button>
+  );
+}
+
 /** Read-only HTML renderer for stored rich text. */
 export function RichView({ html, className }: { html: string; className?: string }) {
   return <div className={cn('rich', className)} dangerouslySetInnerHTML={{ __html: sanitize(html) }} />;
@@ -193,9 +264,16 @@ export function RichView({ html, className }: { html: string; className?: string
 
 /** Minimal sanitizer: strips scripts, event handlers and javascript: urls. */
 export function sanitize(html: string) {
+  // YouTube embeds (from the editor) are the only iframes allowed through.
+  const keep: string[] = [];
+  html = html.replace(/<iframe\b[^>]*\bsrc="https:\/\/www\.youtube(-nocookie)?\.com\/embed\/[\w-]+[^"]*"[^>]*>\s*<\/iframe>/gi, (m) => {
+    keep.push(m.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, ''));
+    return `\u0000${keep.length - 1}\u0000`;
+  });
   return html
     .replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
     .replace(/<\s*(script|style|iframe|object|embed)[^>]*\/?>/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"')
+    .replace(/\u0000(\d+)\u0000/g, (_m, i) => keep[Number(i)] ?? '');
 }

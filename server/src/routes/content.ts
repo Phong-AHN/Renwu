@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { trashDoc } from '../lib/trash.js';
+import { snapshotDocVersion } from './sharing.js';
 import { z } from 'zod';
 import { prisma, userSelect, parseJSON, badRequest, toDate, notFound } from '../lib/core.js';
 import { authorize, requireMember, workspaceOf, docScope } from '../lib/access.js';
@@ -264,6 +265,7 @@ router.patch('/docs/:id', async (req, res) => {
     })
     .parse(req.body);
   if (body.parentId === req.params.id) throw badRequest('A page cannot be its own parent');
+  if (body.content !== undefined || body.title !== undefined) await snapshotDocVersion(req.params.id, req.userId);
   const doc = await prisma.doc.update({ where: { id: req.params.id }, data: body });
   const keys = [['docs', workspaceId]];
   if (body.content !== undefined || body.title !== undefined) keys.push(['doc', doc.id]);

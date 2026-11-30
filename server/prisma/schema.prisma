@@ -28,12 +28,12 @@ model User {
   memberships        WorkspaceMember[]
   assigned           TaskAssignee[]
   watching           TaskWatcher[]
-  createdTasks       Task[]            @relation("TaskCreator")
+  createdTasks       Task[]              @relation("TaskCreator")
   comments           Comment[]
   activities         Activity[]
   timeEntries        TimeEntry[]
-  notifications      Notification[]    @relation("NotificationUser")
-  actedNotifications Notification[]    @relation("NotificationActor")
+  notifications      Notification[]      @relation("NotificationUser")
+  actedNotifications Notification[]      @relation("NotificationActor")
   favorites          Favorite[]
   docs               Doc[]
   attachments        Attachment[]
@@ -43,6 +43,7 @@ model User {
   dashboards         Dashboard[]
   importJobs         ImportJob[]
   spaceMemberships   SpaceMember[]
+  channelMemberships ChatChannelMember[]
 }
 
 model Workspace {
@@ -196,6 +197,7 @@ model Task {
   typeId        String?
   startDateTime Boolean   @default(false)
   externalId    String?
+  publicToken   String?   @unique
 
   workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   list          List               @relation(fields: [listId], references: [id], onDelete: Cascade)
@@ -416,13 +418,15 @@ model Doc {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
+  publicToken String?  @unique // set when the Doc is shared publicly (read-only link)
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  space     Space?    @relation(fields: [spaceId], references: [id], onDelete: SetNull)
-  parent    Doc?      @relation("DocPages", fields: [parentId], references: [id], onDelete: Cascade)
-  pages     Doc[]     @relation("DocPages")
-  creator   User      @relation(fields: [creatorId], references: [id])
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  space     Space?       @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  parent    Doc?         @relation("DocPages", fields: [parentId], references: [id], onDelete: Cascade)
+  pages     Doc[]        @relation("DocPages")
+  creator   User         @relation(fields: [creatorId], references: [id])
   comments  Comment[]
+  versions  DocVersion[]
 }
 
 model Dashboard {
@@ -526,23 +530,31 @@ model ChatChannel {
   description String   @default("")
   createdAt   DateTime @default(now())
   externalId  String? // id in the system this row was imported from (e.g. ClickUp)
+  type        String   @default("channel") // channel | private | dm
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages  ChatMessage[]
+  members   ChatChannelMember[]
 }
 
 model ChatMessage {
-  id         String   @id @default(cuid())
-  channelId  String
-  userId     String
-  body       String
-  reactions  String   @default("{}")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  externalId String? // id in the system this row was imported from (e.g. ClickUp)
+  id          String   @id @default(cuid())
+  channelId   String
+  userId      String
+  body        String
+  reactions   String   @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
+  parentId    String? // thread replies point at their root message
+  attachments String   @default("[]") // JSON [{ name, url, size, mimeType }]
 
-  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  ChatMessage?  @relation("Thread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies ChatMessage[] @relation("Thread")
+
+  @@index([channelId, parentId])
 }
 
 model ImportJob {
@@ -657,4 +669,33 @@ model AutomationRun {
 
   @@index([automationId, createdAt])
   @@index([automationId, taskId, key])
+}
+
+/// Members of private channels and DMs (public channels are open to every workspace member).
+model ChatChannelMember {
+  id         String    @id @default(cuid())
+  channelId  String
+  userId     String
+  lastReadAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([userId])
+}
+
+/// Saved states of a Doc (taken while editing, at most every few minutes) for history/restore.
+model DocVersion {
+  id        String   @id @default(cuid())
+  docId     String
+  title     String
+  content   String
+  userId    String?
+  createdAt DateTime @default(now())
+
+  doc Doc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([docId, createdAt])
 }
