@@ -28,6 +28,9 @@ interface UIState {
   setWorkspaceId: (id: string | null) => void;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  /** Phone layout: the sidebar opens as a drawer. */
+  mobileNav: boolean;
+  setMobileNav: (v: boolean) => void;
   sidebarWidth: number;
   setSidebarWidth: (w: number) => void;
   theme: Theme;
@@ -54,6 +57,8 @@ export const useUI = create<UIState>()(
       setWorkspaceId: (workspaceId) => set({ workspaceId }),
       sidebarCollapsed: false,
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      mobileNav: false,
+      setMobileNav: (v) => set({ mobileNav: v }),
       sidebarWidth: 260,
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
       theme: 'light',

@@ -1,3 +1,4 @@
+import { useIsMobile } from '../../lib/useMediaQuery';
 import { NotepadButton, RemindersButton } from './PersonalTools';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -82,6 +83,7 @@ function RunningTimer() {
 }
 
 export function Topbar() {
+  const isMobile = useIsMobile();
   const me = useMe();
   const wd = useWorkspace();
   const navigate = useNavigate();
@@ -98,7 +100,7 @@ export function Topbar() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 bg-topbar px-2.5 text-white">
-      <button className="flex h-8 w-8 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white" onClick={toggleSidebar} title="Toggle sidebar  [">
+      <button className="flex h-8 w-8 items-center justify-center rounded-md text-white/70 hover:bg-white/10 hover:text-white" onClick={() => (isMobile ? useUI.getState().setMobileNav(!useUI.getState().mobileNav) : toggleSidebar())} title="Toggle sidebar  [">
         <PanelLeft size={17} />
       </button>
       <Link to="/home" className="flex items-center gap-2 pr-2">
@@ -112,7 +114,7 @@ export function Topbar() {
           className="flex h-8 w-full max-w-[520px] items-center gap-2 rounded-lg bg-white/10 px-3 text-[13px] text-white/60 transition-colors hover:bg-white/15"
         >
           <Search size={15} />
-          <span className="flex-1 text-left">Search tasks, docs, people…</span>
+          <span className="hidden flex-1 text-left sm:inline">Search tasks, docs, people…</span>
           <span className="hidden items-center gap-0.5 text-[11px] text-white/50 sm:flex">
             <kbd className="rounded bg-white/10 px-1.5 py-0.5">Ctrl</kbd>
             <kbd className="rounded bg-white/10 px-1.5 py-0.5">K</kbd>
@@ -160,7 +162,7 @@ export function Topbar() {
         )}
       >
         <button className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-semibold text-white hover:bg-primary-hover">
-          <Plus size={15} strokeWidth={2.5} /> New
+          <Plus size={15} strokeWidth={2.5} /> <span className="hidden sm:inline">New</span>
         </button>
       </Popover>
 

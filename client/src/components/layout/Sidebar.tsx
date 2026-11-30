@@ -61,7 +61,7 @@ async function mutate(fn: () => Promise<unknown>, success?: string) {
   }
 }
 
-export function Sidebar() {
+export function Sidebar({ drawer }: { drawer?: boolean } = {}) {
   const wd = useWorkspace();
   const { sidebarCollapsed, sidebarWidth, setSidebarWidth } = useUI();
   const { data: notifications } = useNotifications();
@@ -100,7 +100,7 @@ export function Sidebar() {
     window.addEventListener('mouseup', up);
   };
 
-  if (sidebarCollapsed) {
+  if (sidebarCollapsed && !drawer) {
     return (
       <aside className="flex w-14 shrink-0 flex-col items-center gap-1 border-r border-line bg-subtle py-2">
         <WorkspaceSwitcher compact />
@@ -131,7 +131,7 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="relative flex shrink-0 flex-col border-r border-line bg-subtle" style={{ width: sidebarWidth }}>
+    <aside className={cn('relative flex shrink-0 flex-col border-r border-line bg-subtle', drawer && 'h-full')} style={{ width: drawer ? 288 : sidebarWidth }}>
       <div className="px-2 pt-2">
         <WorkspaceSwitcher />
       </div>

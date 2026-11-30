@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Editor } from '@tiptap/react';
 import { toast } from 'sonner';
 import { format, isSameDay, isToday, isYesterday } from 'date-fns';
-import { CheckSquare, File as FileIcon, Hash, Lock, MessageCircle, MessagesSquare, MoreHorizontal, Paperclip, Pencil, Plus, Send, SmilePlus, Trash2, X } from 'lucide-react';
+import { CheckSquare, File as FileIcon, Hash, Lock, MessageCircle, MessagesSquare, MoreHorizontal, Paperclip, Pencil, Plus, Send, SmilePlus, Trash2, X, ChevronLeft } from 'lucide-react';
 import { api, errorMessage, getSocket, onSocket, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import type { Channel, ChatAttachment, Message } from '../lib/types';
@@ -17,6 +17,7 @@ import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/u
 import { RichEditor, RichView } from '../components/editor/RichEditor';
 import { AssigneeMenu } from '../components/task/pickers';
 import { uploadFile } from '../components/editor/media';
+import { useIsMobile } from '../lib/useMediaQuery';
 
 const EMOJIS = ['👍', '❤️', '😂', '🎉', '🚀', '👀', '🙏', '✅'];
 
@@ -43,6 +44,7 @@ export default function ChatPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const label = useChannelLabel();
+  const isMobile = useIsMobile();
   const { data: channels, isLoading } = useQuery({ queryKey: ['channels', wd.ws.id], queryFn: () => api.get<Channel[]>(`/chat/channels?workspaceId=${wd.ws.id}`) });
   const channel = channels?.find((c) => c.id === channelId) ?? channels?.find((c) => c.type === 'channel') ?? channels?.[0];
   const { data: messages } = useQuery({
@@ -128,7 +130,7 @@ export default function ChatPage() {
   return (
     <div className="flex h-full min-h-0">
       {creating && <NewChannelModal onClose={() => setCreating(false)} onCreated={(id) => navigate(`/chat/${id}`)} />}
-      <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-subtle">
+      <aside className={cn('flex shrink-0 flex-col border-r border-line bg-subtle', isMobile ? (channelId ? 'hidden' : 'w-full') : 'w-[240px]')}>
         <div className="flex h-12 items-center gap-2 border-b border-line px-3">
           <MessageCircle size={17} className="text-fg-muted" />
           <h1 className="flex-1 text-[15px] font-semibold">Chat</h1>
@@ -163,10 +165,15 @@ export default function ChatPage() {
         </div>
       </aside>
 
-      {channel ? (
+      {isMobile && !channelId ? null : channel ? (
         <div className="flex min-w-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-5">
+            <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 md:px-5">
+              {isMobile && (
+                <button className="icon-btn" onClick={() => navigate('/chat')} aria-label="Back">
+                  <ChevronLeft size={18} />
+                </button>
+              )}
               <span className="text-fg-muted">
                 <ChannelIcon c={channel} size={17} />
               </span>
@@ -204,7 +211,7 @@ export default function ChatPage() {
               <Composer key={channel.id} channelId={channel.id} placeholder={channel.type === 'dm' ? `Message ${label(channel)}` : `Message #${channel.name} — use @ to mention`} />
             </div>
           </div>
-          {threadId && <ThreadPanel rootId={threadId} channelId={channel.id} onClose={() => setThreadId(null)} />}
+          {threadId && !isMobile && <ThreadPanel rootId={threadId} channelId={channel.id} onClose={() => setThreadId(null)} />}
         </div>
       ) : (
         <div className="flex-1">

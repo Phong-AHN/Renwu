@@ -31,12 +31,12 @@ export function TaskModal() {
   return createPortal(
     <div
       data-modal=""
-      className="fixed inset-0 z-30 flex items-stretch justify-center bg-[#0f0d1a]/45 p-3 animate-fade md:p-6"
+      className="fixed inset-0 z-30 flex items-stretch justify-center bg-[#0f0d1a]/45 p-0 animate-fade sm:p-3 md:p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="flex h-full w-full max-w-[1320px] flex-col overflow-hidden rounded-xl border border-line bg-app shadow-pop animate-pop">
+      <div className="flex h-full w-full max-w-[1320px] flex-col overflow-hidden border-line bg-app shadow-pop animate-pop sm:rounded-xl sm:border">
         <TaskDetailView key={taskId} taskId={taskId} mode="modal" onClose={close} />
       </div>
     </div>,

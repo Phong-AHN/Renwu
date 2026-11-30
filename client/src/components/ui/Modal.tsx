@@ -42,7 +42,7 @@ export function Modal({
       ref={modalRef}
       data-modal=""
       className={cn(
-        'fixed inset-0 z-40 flex justify-center overflow-y-auto bg-[#0f0d1a]/45 p-4 animate-fade',
+        'fixed inset-0 z-40 flex justify-center overflow-y-auto bg-[#0f0d1a]/45 p-2 animate-fade sm:p-4',
         align === 'center' ? 'items-center' : 'items-start pt-[8vh]',
       )}
       onMouseDown={(e) => {

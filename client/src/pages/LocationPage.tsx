@@ -239,13 +239,13 @@ export default function LocationPage({ type }: { type: LocationType }) {
         </span>
         {wd.role !== 'guest' && (
           <button className="btn btn-ghost btn-sm" onClick={() => setAutomating(true)} title="Automations">
-            <Zap size={14} className="text-[#F8AE00]" /> Automate
+            <Zap size={14} className="text-[#F8AE00]" /> <span className="hidden sm:inline">Automate</span>
           </button>
         )}
         {automating && <AutomationsModal loc={loc} onClose={() => setAutomating(false)} />}
         {importing && <CsvImportModal listId={id} onClose={() => setImporting(false)} />}
         <button className="btn btn-primary btn-sm" onClick={() => openCreateTask({ listId: listForNew })}>
-          <Plus size={14} /> Add Task
+          <Plus size={14} /> <span className="hidden sm:inline">Add Task</span>
         </button>
       </div>
 

@@ -229,7 +229,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
         )}
         <Tooltip content="Copy task ID">
           <button
-            className="flex h-7 items-center gap-1 rounded-md border border-line px-2 font-mono text-xs text-fg-muted hover:bg-hover"
+            className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-line px-2 font-mono text-xs whitespace-nowrap text-fg-muted hover:bg-hover"
             onClick={() => (copyToClipboard(cid), toast.success(`Copied ${cid}`))}
           >
             <Hash size={12} />
@@ -393,7 +393,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
               Drop files to attach
             </div>
           )}
-          <div className="mx-auto max-w-[860px] px-8 py-6">
+          <div className="mx-auto max-w-[860px] px-4 py-5 md:px-8 md:py-6">
             <div className="mb-2 flex items-center gap-2 text-xs text-fg-muted">
               <Popover render={({ close }) => <TypeMenu value={task.typeId} onChange={(typeId) => (close(), taskActions.update(task, { typeId }))} />}>
                 <button className="flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 hover:bg-hover" title="Change task type">

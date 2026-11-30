@@ -1,3 +1,4 @@
+import { useIsMobile } from '../../lib/useMediaQuery';
 import { Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../store/auth';
@@ -14,6 +15,14 @@ import { SaveTemplateHost } from '../library/Templates';
 import { PageLoader } from '../ui/misc';
 
 export function AppShell() {
+  const isMobile = useIsMobile();
+  const mobileNav = useUI((st) => st.mobileNav);
+  const setMobileNav = useUI((st) => st.setMobileNav);
+  const where = useLocation().pathname;
+  // Navigating from the drawer closes it.
+  useEffect(() => {
+    setMobileNav(false);
+  }, [where, setMobileNav]);
   const token = useAuth((s) => s.token);
   const { workspaceId, setWorkspaceId, theme, taskId, openTask } = useUI();
   const { data: workspaces } = useWorkspaces();
@@ -107,7 +116,16 @@ export function AppShell() {
     <div className="flex h-full flex-col overflow-hidden">
       <Topbar />
       <div className="flex min-h-0 flex-1">
-        <Sidebar />
+        {isMobile ? (
+          mobileNav && (
+            <div className="fixed inset-0 top-12 z-40 flex animate-fade">
+              <Sidebar drawer />
+              <button aria-label="Close menu" className="flex-1 bg-[#0f0d1a]/45" onClick={() => setMobileNav(false)} />
+            </div>
+          )
+        ) : (
+          <Sidebar />
+        )}
         <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-app">
           {bootstrap ? (
             <Suspense fallback={<PageLoader />}>

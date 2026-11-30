@@ -33,6 +33,7 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
+  const navigate = useNavigate();
   const { tab: rawTab = 'profile' } = useParams();
   const isGuest = useWorkspace()?.role === 'guest';
   // Guests manage their own account only.
@@ -40,7 +41,7 @@ export default function SettingsPage() {
   const tab = isGuest && !['profile', 'preferences', 'security', 'api'].includes(rawTab) ? 'profile' : rawTab;
   return (
     <div className="flex h-full min-h-0">
-      <aside className="w-[230px] shrink-0 border-r border-line bg-subtle p-3">
+      <aside className="hidden w-[230px] shrink-0 border-r border-line bg-subtle p-3 md:block">
         <h1 className="px-2 pt-1 pb-3 text-[16px] font-semibold">Settings</h1>
         {groups.map((g) => (
           <div key={g} className="mb-3">
@@ -59,7 +60,16 @@ export default function SettingsPage() {
         ))}
       </aside>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[760px] px-8 py-8">
+        <div className="border-b border-line p-3 md:hidden">
+          <select className="input" value={tab} onChange={(e) => navigate(`/settings/${e.target.value}`)}>
+            {groups.flatMap((g) => TABS.filter((t) => t.group === g)).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.group} · {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="mx-auto max-w-[760px] px-4 py-6 md:px-8 md:py-8">
           {tab === 'profile' && <Profile />}
           {tab === 'preferences' && <Preferences />}
           {tab === 'security' && <SecuritySettings />}
