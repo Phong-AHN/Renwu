@@ -136,3 +136,28 @@ SSO/billing, mobile app, collaborative editing đồng thời từng ký tự (D
   tạm ngẫu nhiên thay cho `password123`.
 - Kiểm thử bằng server ClickUp giả lập: 50/50 kịch bản (phân trang task/comment, 429, override status,
   custom field, file/link, SSRF, Docs/Goals/Chat, huỷ, import lại, chặn chiếm tài khoản).
+
+## 10. Bổ sung tính năng còn thiếu so với ClickUp (2026-11-30)
+Sau khi import dữ liệu thật, người dùng báo không thấy task COMPLETED và subtask. Nguyên nhân: view mặc định
+ẩn task loại "closed" và List view chỉ hiện 1 cấp subtask — dữ liệu không mất. Đã sửa rồi làm tiếp toàn bộ
+danh sách thiếu, chia 10 đợt, mỗi đợt có test và deploy:
+1. Hiển thị dữ liệu import: hiện task đã đóng (nhóm COMPLETED thu gọn như ClickUp), subtask nhiều cấp,
+   Custom Fields thu gọn mặc định và chỉ hiện ở List dùng field đó, giờ cho ngày, card Board có thời gian.
+2. Sync lại từ ClickUp vào workspace đã import (khớp theo ID ClickUp, không trùng) + bảng Verification.
+3. Space private, chia sẻ Space, giới hạn guest.
+4. Trash (snapshot 30 ngày), Templates, task lặp lại, loại task/Milestone, gộp task.
+5. Automations (trigger/condition/action, kế thừa theo cấp, chặn vòng lặp).
+6. Editor ảnh/bảng/màu/YouTube; Docs: phiên bản, comment, link public; Chat: thread, DM, kênh private, file.
+7. Group theo custom field, sort 2 cấp; view Timeline/Team/Activity/Mind map/Form/Embed; form public.
+8. Sprints, widget burndown/velocity/cumulative flow/calculation/goals/embed, báo cáo thời gian, CSV.
+9. Reminders, Notepad, cài đặt thông báo + email (SMTP), avatar, 2FA, API token, webhooks, 6 loại field mới.
+10. Giao diện điện thoại.
+
+Quyết định đáng chú ý:
+- Trash/Templates dùng chung "snapshot" JSON thay vì cột `deletedAt` (không phải lọc ở mọi truy vấn).
+- Vé 2FA ký bằng khoá riêng nên không thể dùng làm phiên đăng nhập; API token chỉ lưu hash.
+- Webhook chỉ cho URL https công khai (chặn localhost/IP nội bộ khi lưu và trước mỗi lần gửi).
+- Không đổi cách import field "users/phone/location" của ClickUp (vẫn là text) để Sync không tạo field trùng
+  cho workspace đã import.
+- Lỗi phát hiện khi test: Chrome mới trả Promise từ `scrollIntoView()` → effect React lỗi "destroy is not a
+  function"; escape bị giải mã hai lần khi vá file qua Bash+Python → chuyển sang ghi script ra file.

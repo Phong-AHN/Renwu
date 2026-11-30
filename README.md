@@ -58,7 +58,7 @@ Project Railway **renwu** (môi trường `production`) gồm 4 service:
 | Service | Vai trò | Ghi chú |
 |---|---|---|
 | **renwu** | Web: API + Socket.IO + giao diện build sẵn | Domain https://renwu-production.up.railway.app · volume `/data` lưu file đính kèm · healthcheck `/api/health` |
-| **renwu-worker** | Worker BullMQ (`SERVICE_ROLE=worker`) | Nhắc hạn (5 phút/lần + ngay khi đổi hạn), tự dừng timer quên tắt > 12h, dọn thông báo cũ (03:00 hằng ngày) |
+| **renwu-worker** | Worker BullMQ (`SERVICE_ROLE=worker`) | Nhắc hạn (5 phút/lần), reminder cá nhân (mỗi phút), task lặp lại "theo lịch" và automation "khi đến hạn" (15/5 phút), tự dừng timer > 12h, dọn thông báo cũ (03:00) |
 | **Postgres** | Database | Chỉ mạng nội bộ (không mở cổng public) |
 | **Redis** | Hàng đợi job + Socket.IO adapter | Worker đẩy thông báo realtime qua Redis tới trình duyệt |
 
@@ -67,6 +67,16 @@ Cách hoạt động:
 - Mỗi lần web khởi động: `prisma migrate deploy` → seed demo **chỉ khi DB trống** → chạy server.
 - Biến môi trường dùng reference của Railway: `DATABASE_URL=${{Postgres.DATABASE_URL}}`,
   `REDIS_URL=${{Redis.REDIS_URL}}`; `JWT_SECRET` là chuỗi ngẫu nhiên sinh lúc cài đặt.
+
+Biến môi trường tuỳ chọn (đặt trên service **renwu** và **renwu-worker**):
+
+| Biến | Tác dụng |
+|---|---|
+| `SMTP_URL` | Bật gửi email thông báo, ví dụ `smtps://user:pass@smtp.example.com:465` |
+| `MAIL_FROM` | Người gửi, mặc định `Renwu <no-reply@renwu.app>` |
+| `APP_URL` | Địa chỉ app dùng trong link của email, ví dụ `https://renwu-production.up.railway.app` |
+
+Thùng rác (Trash) tự xoá vĩnh viễn mục quá 30 ngày (chạy trong service web vì file nằm trên volume của web).
 
 Deploy lại sau khi sửa code (từ thư mục gốc, đã `railway link`):
 
@@ -92,6 +102,12 @@ Renwu có sẵn trình import cho **toàn bộ một ClickUp Workspace** (Settin
    (hiện một lần) cho đồng nghiệp cần đăng nhập; lần đăng nhập đầu tiên sẽ "nhận" tài khoản.
 4. Có thể vào ClickUp tạo lại token để vô hiệu token cũ.
 
+**Sync lại (không tạo trùng):** chạy lại Import với cùng ClickUp Workspace và chọn **“Sync into …”** thay vì
+tạo workspace mới. Sync khớp mọi thứ theo ID của ClickUp (Space, List, field, task, comment, file, time,
+Docs, Goals, chat), chỉ **thêm phần còn thiếu** và **điền ngày/field đang trống**; bật “overwrite” nếu muốn
+lấy giá trị ClickUp đè lên task đã có. Sau mỗi lần import/sync có bảng **Verification** so sánh số task,
+task đã đóng, subtask và hạn chót giữa ClickUp và Renwu theo từng List.
+
 **Được chép:** thành viên (và vai trò), Space/Folder/List, bộ status (kể cả override ở Folder/List), custom
 field, tag, task & subtask lồng nhau (cả task đã đóng/đã archive), mô tả, độ ưu tiên, ngày, ước lượng, sprint
 points, checklist, phụ thuộc/liên kết, comment + reply + @mention + reaction, file đính kèm (file trên ClickUp
@@ -101,7 +117,8 @@ public cùng tin nhắn.
 **Không chép / giới hạn:** Dashboards, Views, Automations, Whiteboards; kênh chat private và tin nhắn riêng
 (để không lộ cho cả workspace); custom field loại formula/relationship/file; ảnh chèn trong mô tả (vẫn có
 trong phần đính kèm); subfolder được làm phẳng thành "Cha / Con"; mã task kiểu `SHE-12` của ClickUp được ghi
-trong activity "imported". Mỗi lần import tạo một workspace mới, không ghi đè dữ liệu cũ.
+trong activity "imported". Space private của ClickUp vẫn private và được chia sẻ cho các thành viên ClickUp
+liệt kê trên Space đó.
 
 **Thời gian:** ClickUp cho ~100 request/phút với gói Free–Business (khoảng 2–3 request mỗi task), nên
 workspace vài nghìn task có thể mất cả giờ. **Đừng redeploy service web khi đang import** — job sẽ dừng và
@@ -154,6 +171,26 @@ Email — phạm vi List / Space / toàn Workspace.
 - **Settings**: hồ sơ, đổi mật khẩu, giao diện **Light/Dark/Auto**, workspace (tên, màu, tiền tố ID),
   thành viên (mời, đổi quyền, xoá), tags, custom fields.
 
+**Bổ sung (bản 2026-11-30)**
+- **Phân quyền:** Space private + chia sẻ (Space menu → Share & permissions); guest chỉ thấy Space được chia
+  sẻ, không vào Goals/Dashboards/Chat; chỉ admin đổi quyền xem của Space.
+- **Task:** subtask nhiều cấp, giờ cụ thể cho ngày bắt đầu/hạn chót, task lặp lại (khi xong hoặc theo
+  lịch), loại task tuỳ chỉnh + Milestone (kim cương trên Gantt), gộp task, đổi task ↔ subtask, estimate theo
+  từng người, link chia sẻ public chỉ-đọc.
+- **Trash** (30 ngày, khôi phục nguyên trạng) và **Templates** cho task/List/Folder/Space/Doc.
+- **Automations:** "Khi … (và nếu …) thì …" cho Workspace/Space/Folder/List, có lịch sử chạy.
+- **View mới:** Timeline, Team, Activity, Mind map, Form (biểu mẫu public tạo task), Embed; group theo custom
+  field; sort 2 cấp; xuất CSV mọi view; import CSV vào List.
+- **Sprints:** Sprint folder, Complete sprint (chuyển việc dở sang sprint sau), thanh tiến độ, widget
+  burndown/velocity; thêm widget cumulative flow, calculation, goals, embed.
+- **Docs:** chèn ảnh/bảng/YouTube/màu chữ, lịch sử phiên bản + khôi phục, comment theo thread, link public.
+- **Chat:** thread, tin nhắn riêng (DM), kênh private, gửi file, số tin chưa đọc.
+- **Cá nhân:** Reminders, Notepad, cài đặt thông báo (+ email nếu có `SMTP_URL`), ảnh đại diện, **2FA**
+  (TOTP + mã khôi phục).
+- **Tích hợp:** API token cá nhân (`Authorization: Bearer rw_…`), webhooks ký HMAC-SHA256.
+- **Custom field mới:** People, Phone, Location, Formula, Relationship, Voting.
+- **Mobile:** sidebar dạng ngăn kéo, task toàn màn hình, chat/settings gọn cho điện thoại.
+
 ### Phím tắt
 
 | Phím | Hành động |
@@ -202,6 +239,10 @@ Quyết định chính:
 ## Kiểm thử đã thực hiện
 
 - `tsc --noEmit` sạch cho cả server và client; `vite build` thành công.
+- 9 bộ test API end-to-end (256 kịch bản) chạy trên Postgres thật + server ClickUp giả lập: import (50),
+  sync (28), phân quyền (26), trash/template/lặp lại/merge/loại task (33), automations (18),
+  docs/chat/link public (28), form/view/activity (18), sprint/CSV/estimate (16), tài khoản/2FA/API/webhook (39);
+  kèm test giao diện bằng Chrome headless cho từng đợt (gồm khổ điện thoại 390px).
 - Smoke test API bằng curl cho các endpoint chính.
 - Test trình duyệt tự động (Chrome headless qua puppeteer-core): duyệt toàn bộ 25+ màn hình ở light/dark
   mode không có lỗi console; và kịch bản tương tác thật — tạo task inline, đổi status qua popover,
@@ -212,10 +253,11 @@ Quyết định chính:
 
 ## Giới hạn so với ClickUp thật
 
-- Không có: Whiteboards, Mind maps, AI, Clips, Automations, Integrations, SSO/billing, app mobile.
+- Không có: Whiteboards, AI, Clips, tích hợp sẵn với Slack/GitHub (dùng webhooks + API thay thế), SSO/billing,
+  app mobile gốc (web đã dùng được trên điện thoại), Map view.
 - Docs lưu kiểu autosave + đồng bộ realtime theo lượt, chưa có soạn thảo đồng thời từng ký tự (CRDT).
-- Cờ “private” của Space chỉ mang tính hiển thị; phân quyền đang ở cấp Workspace (owner/admin/member/guest).
-- Mời thành viên với email mới sẽ tạo tài khoản với mật khẩu tạm `password123` (chưa gửi email).
+- Chia sẻ theo cấp Space (chưa phân quyền riêng từng List/task); vai trò tuỳ chỉnh chưa có.
+- Email chỉ gửi khi cấu hình `SMTP_URL`; mời thành viên mới vẫn dùng mật khẩu tạm do admin trao tay.
 - File đính kèm lưu trên đĩa (`server/uploads/` khi dev, volume `/data` trên Railway) — chưa dùng object storage.
 
 ## Ảnh chụp
