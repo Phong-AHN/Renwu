@@ -121,7 +121,10 @@ export function buildWorkspaceData(b: Bootstrap): WorkspaceData {
   const fieldsForList = (listId: string) => {
     const l = listMap.get(listId);
     return b.customFields.filter(
-      (f) => (!f.listId && !f.spaceId) || f.listId === listId || (!f.listId && f.spaceId === l?.spaceId),
+      (f) =>
+        ((!f.listId && !f.spaceId) || f.listId === listId || (!f.listId && f.spaceId === l?.spaceId)) &&
+        // Imported fields remember the exact Lists they were used on in ClickUp.
+        (!f.config.listIds?.length || f.config.listIds.includes(listId)),
     );
   };
   const fieldsForLocation = (loc: Location) => {
@@ -129,7 +132,7 @@ export function buildWorkspaceData(b: Bootstrap): WorkspaceData {
     const scope = listsInLocation(loc);
     const ids = new Set<string>();
     for (const l of scope) fieldsForList(l.id).forEach((f) => ids.add(f.id));
-    if (loc.type === 'space') b.customFields.filter((f) => f.spaceId === loc.id).forEach((f) => ids.add(f.id));
+    if (loc.type === 'space') b.customFields.filter((f) => f.spaceId === loc.id && !f.config.listIds?.length).forEach((f) => ids.add(f.id));
     return b.customFields.filter((f) => ids.has(f.id));
   };
   const crumbs = (loc: Location): Crumb[] => {
@@ -235,6 +238,8 @@ export interface TaskPatch {
   priority?: number | null;
   startDate?: string | null;
   dueDate?: string | null;
+  startDateTime?: boolean;
+  dueDateTime?: boolean;
   timeEstimate?: number | null;
   points?: number | null;
   order?: number;
@@ -294,6 +299,7 @@ export const taskActions = {
     patchTaskCaches(task.id, optimistic);
     const structural = ['statusId', 'listId', 'archived', 'parentId'].some((k) => k in patch);
     const t = await run(() => api.patch<Task>(`/tasks/${task.id}`, patch));
+    if ('parentId' in patch && task.parentId) queryClient.invalidateQueries({ queryKey: ['task', task.parentId] });
     if (t) {
       const { description: _d, ...rest } = t;
       patchTaskCaches(t.id, 'description' in patch ? t : rest);

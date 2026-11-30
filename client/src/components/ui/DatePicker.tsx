@@ -14,7 +14,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { atDueTime, cn } from '../../lib/utils';
 
 const quick = () => {
@@ -34,18 +34,33 @@ export function DatePicker({
   value,
   onChange,
   title,
+  hasTime,
 }: {
   value: string | null | undefined;
-  onChange: (iso: string | null) => void;
+  /** `withTime` is true when the user picked a time of day (otherwise it's an all-day date). */
+  onChange: (iso: string | null, withTime?: boolean) => void;
   title?: string;
+  hasTime?: boolean;
 }) {
   const selected = value ? new Date(value) : null;
   const [month, setMonth] = useState(() => startOfMonth(selected ?? new Date()));
+  const [time, setTime] = useState<string | null>(() => (hasTime && selected ? format(selected, 'HH:mm') : null));
   const days = eachDayOfInterval({
     start: startOfWeek(startOfMonth(month), { weekStartsOn: 1 }),
     end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }),
   });
-  const pick = (d: Date) => onChange(atDueTime(d).toISOString());
+  const withTime = (d: Date, t: string | null) => {
+    if (!t) return atDueTime(d);
+    const [h, m] = t.split(':').map(Number);
+    const x = new Date(d);
+    x.setHours(h || 0, m || 0, 0, 0);
+    return x;
+  };
+  const pick = (d: Date) => onChange(withTime(d, time).toISOString(), !!time);
+  const changeTime = (t: string | null) => {
+    setTime(t);
+    if (selected) onChange(withTime(selected, t).toISOString(), !!t);
+  };
 
   return (
     <div className="menu flex w-[460px] p-0">
@@ -102,6 +117,21 @@ export function DatePicker({
               </button>
             );
           })}
+        </div>
+        <div className="mt-2 flex items-center gap-2 border-t border-line pt-2">
+          <Clock size={13} className="text-fg-faint" />
+          {time === null ? (
+            <button className="text-xs text-fg-muted hover:text-primary" onClick={() => changeTime('09:00')}>
+              Add time
+            </button>
+          ) : (
+            <>
+              <input type="time" className="input h-7 w-[110px] px-2 text-xs" value={time} onChange={(e) => e.target.value && changeTime(e.target.value)} />
+              <button className="icon-btn h-6 w-6" title="Remove time" onClick={() => changeTime(null)}>
+                <X size={12} />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

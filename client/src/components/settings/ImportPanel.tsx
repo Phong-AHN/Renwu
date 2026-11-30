@@ -22,10 +22,19 @@ export interface ImportJob {
   stats: Record<string, number>;
   log: { t: string; level: 'info' | 'warn' | 'error'; msg: string }[];
   options: Record<string, boolean>;
+  mode: 'new' | 'sync';
+  report: ReportRow[];
   error: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+}
+
+interface ReportRow {
+  listId: string;
+  path: string;
+  clickup: { tasks: number; closed: number; subtasks: number; due: number };
+  renwu: { tasks: number; closed: number; subtasks: number; due: number };
 }
 
 interface Team {
@@ -33,6 +42,7 @@ interface Team {
   name: string;
   color: string | null;
   members: number;
+  imported: { id: string; name: string }[];
 }
 
 const OPTIONS: { key: string; label: string; hint: string }[] = [
@@ -79,7 +89,10 @@ export function ImportPanel() {
             <div key={j.id} className="flex items-center gap-3 border-b border-line px-4 py-2.5 text-[13px] last:border-b-0">
               <StatusBadge status={j.status} />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">ClickUp · {j.externalName}</div>
+                <div className="truncate font-medium">
+                  ClickUp · {j.externalName}
+                  {j.mode === 'sync' && <span className="ml-1.5 rounded bg-primary-soft px-1.5 py-px text-[10px] font-semibold text-primary uppercase">Sync</span>}
+                </div>
                 <div className="text-xs text-fg-muted">
                   {format(new Date(j.createdAt), 'MMM d, yyyy HH:mm')} · {(j.stats.tasks ?? 0) + (j.stats.subtasks ?? 0)} tasks
                 </div>
@@ -114,6 +127,11 @@ function ClickUpWizard() {
   const [account, setAccount] = useState<{ user: { username: string | null; email: string | null }; teams: Team[] } | null>(null);
   const [teamId, setTeamId] = useState('');
   const [options, setOptions] = useState<Record<string, boolean>>(() => Object.fromEntries(OPTIONS.map((o) => [o.key, true])));
+  // '' = create a new workspace; otherwise the id of a previously imported workspace to sync into.
+  const [target, setTarget] = useState('');
+  const [overwrite, setOverwrite] = useState(false);
+  const team = account?.teams.find((t) => t.id === teamId);
+  useEffect(() => setTarget(team?.imported[0]?.id ?? ''), [teamId, account]);
 
   const connect = async () => {
     setBusy(true);
@@ -132,11 +150,16 @@ function ClickUpWizard() {
   const start = async () => {
     setBusy(true);
     try {
-      await api.post<ImportJob>('/imports/clickup', { token, teamId, options });
+      await api.post<ImportJob>('/imports/clickup', {
+        token,
+        teamId,
+        options: { ...options, overwrite: !!target && overwrite },
+        syncWorkspaceId: target || undefined,
+      });
       setToken('');
       setAccount(null);
       await queryClient.invalidateQueries({ queryKey: ['imports'] });
-      toast.success('Import started — you can leave this page, it keeps running');
+      toast.success(`${target ? 'Sync' : 'Import'} started — you can leave this page, it keeps running`);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -150,7 +173,7 @@ function ClickUpWizard() {
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#8930FD] to-[#49CCF9] text-lg font-black text-white">C</span>
         <div className="flex-1">
           <div className="text-[15px] font-semibold">Import from ClickUp</div>
-          <div className="text-xs text-fg-muted">Copies a whole ClickUp Workspace into a new Renwu workspace.</div>
+          <div className="text-xs text-fg-muted">Copies a whole ClickUp Workspace into Renwu — or syncs what changed since the last import.</div>
         </div>
         <ArrowRight size={16} className="text-fg-faint" />
         <span className="text-[13px] font-semibold">Renwu</span>
@@ -223,6 +246,36 @@ function ClickUpWizard() {
             </div>
           </div>
           <div>
+            <div className="mb-2 text-xs font-semibold text-fg-muted">Destination</div>
+            <div className="space-y-2">
+              {team?.imported.map((w) => (
+                <label key={w.id} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', target === w.id ? 'border-primary bg-primary-soft/50' : 'border-line hover:bg-hover')}>
+                  <input type="radio" className="mt-0.5 accent-[#7b68ee]" checked={target === w.id} onChange={() => setTarget(w.id)} />
+                  <span>
+                    <span className="block text-[13px] font-semibold">Sync into “{w.name}”</span>
+                    <span className="block text-xs text-fg-muted">Adds tasks, subtasks, comments, files… that are missing and fills empty dates/fields. Nothing is duplicated.</span>
+                  </span>
+                </label>
+              ))}
+              <label className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', !target ? 'border-primary bg-primary-soft/50' : 'border-line hover:bg-hover')}>
+                <input type="radio" className="mt-0.5 accent-[#7b68ee]" checked={!target} onChange={() => setTarget('')} />
+                <span>
+                  <span className="block text-[13px] font-semibold">Create a new workspace</span>
+                  <span className="block text-xs text-fg-muted">A fresh copy; existing workspaces are not touched.</span>
+                </span>
+              </label>
+              {target && (
+                <label className="flex cursor-pointer items-start gap-2.5 px-1 text-[13px]">
+                  <input type="checkbox" className="mt-0.5 accent-[#7b68ee]" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+                  <span>
+                    Also overwrite tasks that already exist with ClickUp’s values
+                    <span className="block text-xs text-fg-faint">Name, status, dates, priority, assignees, tags and fields. Leave off to keep changes made in Renwu.</span>
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+          <div>
             <div className="mb-2 text-xs font-semibold text-fg-muted">Include</div>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="flex items-start gap-2.5 rounded-lg border border-line p-2.5 opacity-80">
@@ -252,7 +305,13 @@ function ClickUpWizard() {
             <p className="flex gap-2">
               <AlertTriangle size={14} className="mt-px shrink-0" />
               <span>
-                A <b>new</b> workspace is created; nothing in your existing workspaces changes.
+                {target ? (
+                  <>Only the selected workspace is updated; items are matched by their ClickUp id, so running a sync twice is safe.</>
+                ) : (
+                  <>
+                    A <b>new</b> workspace is created; nothing in your existing workspaces changes.
+                  </>
+                )}
               </span>
             </p>
             <p className="pl-6">Private Spaces become visible to everyone you give access to in the new workspace.</p>
@@ -263,7 +322,7 @@ function ClickUpWizard() {
           </div>
           <div className="flex justify-end">
             <button className="btn btn-primary h-10 px-5" disabled={!teamId || busy} onClick={start}>
-              {busy ? <Loader2 size={15} className="animate-spin" /> : null} Start import
+              {busy ? <Loader2 size={15} className="animate-spin" /> : null} {target ? 'Start sync' : 'Start import'}
             </button>
           </div>
         </div>
@@ -312,7 +371,10 @@ function JobView({ jobId, onBack }: { jobId: string; onBack: () => void }) {
           <XCircle size={22} className={job.status === 'failed' ? 'text-[#E44C4C]' : 'text-fg-faint'} />
         )}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-semibold">ClickUp · {job.externalName}</div>
+          <div className="truncate text-[15px] font-semibold">
+            ClickUp · {job.externalName}
+            {job.mode === 'sync' && <span className="ml-2 rounded bg-primary-soft px-1.5 py-px text-[10px] font-semibold text-primary uppercase">Sync</span>}
+          </div>
           <div className="text-xs text-fg-muted">
             Started {timeAgo(job.startedAt ?? job.createdAt)}
             {job.finishedAt && ` · finished ${timeAgo(job.finishedAt)}`}
@@ -330,13 +392,17 @@ function JobView({ jobId, onBack }: { jobId: string; onBack: () => void }) {
         </div>
         {job.error && <div className="rounded-lg bg-[#E44C4C]/10 p-3 text-[13px] text-[#c03030]">{job.error}</div>}
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {STAT_LABELS.map(([k, label]) => (
+          {(job.mode === 'sync' ? [...STAT_LABELS.filter(([k]) => k !== 'members'), ['tasksUpdated', 'Tasks updated'] as [string, string]] : STAT_LABELS).map(([k, label]) => (
             <div key={k} className={cn('rounded-lg border border-line p-2.5', k === 'warnings' && job.stats[k] ? 'border-[#F8AE00]/50 bg-[#F8AE00]/5' : '')}>
               <div className="text-[18px] leading-tight font-bold tabular-nums">{(job.stats[k] ?? 0).toLocaleString()}</div>
-              <div className="text-[11px] text-fg-muted">{label}</div>
+              <div className="text-[11px] text-fg-muted">
+                {label}
+                {job.mode === 'sync' && !['warnings', 'tasksUpdated'].includes(k) ? ' added' : ''}
+              </div>
             </div>
           ))}
         </div>
+        {job.report?.length > 0 && <Reconciliation rows={job.report} />}
         <div>
           <div className="mb-1.5 text-xs font-semibold text-fg-muted">Activity log</div>
           <div className="max-h-[260px] overflow-y-auto rounded-lg border border-line bg-subtle p-2 font-mono text-[11.5px] leading-relaxed">
@@ -370,6 +436,77 @@ function JobView({ jobId, onBack }: { jobId: string; onBack: () => void }) {
             Next: open the workspace, then go to <b>Settings → People</b> to issue temporary passwords for teammates who should sign in.
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** ClickUp vs Renwu counts per List, so missing tasks/dates are visible at a glance. */
+function Reconciliation({ rows }: { rows: ReportRow[] }) {
+  const [all, setAll] = useState(false);
+  const off = rows.filter((r) => JSON.stringify(r.clickup) !== JSON.stringify(r.renwu));
+  const shown = all ? rows : off;
+  const total = (side: 'clickup' | 'renwu', k: keyof ReportRow['clickup']) => rows.reduce((s, r) => s + r[side][k], 0);
+  const cols: [keyof ReportRow['clickup'], string][] = [
+    ['tasks', 'Tasks'],
+    ['closed', 'Closed'],
+    ['subtasks', 'Subtasks'],
+    ['due', 'Due dates'],
+  ];
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-fg-muted">
+        Verification
+        {off.length ? (
+          <span className="rounded bg-[#F8AE00]/15 px-1.5 py-px text-[#9a6c00]">{off.length} list(s) differ</span>
+        ) : (
+          <span className="rounded bg-[#00B884]/15 px-1.5 py-px text-[#008a63]">every List matches ClickUp</span>
+        )}
+        <div className="flex-1" />
+        <button className="font-normal text-primary hover:underline" onClick={() => setAll(!all)}>
+          {all ? 'Only differences' : `Show all ${rows.length} lists`}
+        </button>
+      </div>
+      <div className="max-h-[280px] overflow-auto rounded-lg border border-line">
+        <table className="w-full text-[12px]">
+          <thead className="sticky top-0 bg-subtle text-fg-muted">
+            <tr>
+              <th className="px-2 py-1.5 text-left font-medium">List</th>
+              {cols.map(([k, l]) => (
+                <th key={k} className="px-2 py-1.5 text-right font-medium">
+                  {l} <span className="font-normal text-fg-faint">ClickUp → Renwu</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.listId} className="border-t border-line">
+                <td className="max-w-[260px] truncate px-2 py-1.5">{r.path}</td>
+                {cols.map(([k]) => (
+                  <td key={k} className={cn('px-2 py-1.5 text-right tabular-nums', r.clickup[k] !== r.renwu[k] && 'font-semibold text-[#c03030]')}>
+                    {r.clickup[k]} → {r.renwu[k]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {!shown.length && (
+              <tr>
+                <td colSpan={5} className="px-2 py-3 text-center text-fg-faint">
+                  No differences.
+                </td>
+              </tr>
+            )}
+            <tr className="border-t border-line bg-subtle font-semibold">
+              <td className="px-2 py-1.5">Total</td>
+              {cols.map(([k]) => (
+                <td key={k} className="px-2 py-1.5 text-right tabular-nums">
+                  {total('clickup', k)} → {total('renwu', k)}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
   );

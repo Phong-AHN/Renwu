@@ -53,15 +53,16 @@ export function customId(prefix: string | undefined, seq: number) {
 }
 
 /** ClickUp-style relative due-date label. */
-export function dueLabel(date: string | Date | null | undefined) {
+export function dueLabel(date: string | Date | null | undefined, withTime = false) {
   if (!date) return '';
   const d = new Date(date);
-  if (isToday(d)) return 'Today';
-  if (isTomorrow(d)) return 'Tomorrow';
-  if (isYesterday(d)) return 'Yesterday';
+  const t = withTime ? `, ${format(d, d.getMinutes() ? 'h:mm a' : 'h a').toLowerCase()}` : '';
+  if (isToday(d)) return 'Today' + t;
+  if (isTomorrow(d)) return 'Tomorrow' + t;
+  if (isYesterday(d)) return 'Yesterday' + t;
   const diff = differenceInCalendarDays(d, new Date());
-  if (diff > 1 && diff < 7) return format(d, 'EEE');
-  return isSameYear(d, new Date()) ? format(d, 'MMM d') : format(d, 'MMM d, yyyy');
+  if (diff > 1 && diff < 7) return format(d, 'EEE') + t;
+  return (isSameYear(d, new Date()) ? format(d, 'MMM d') : format(d, 'MMM d, yyyy')) + t;
 }
 
 export function dueTone(task: Pick<Task, 'dueDate' | 'status'>) {

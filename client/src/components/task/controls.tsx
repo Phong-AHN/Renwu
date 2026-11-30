@@ -58,24 +58,31 @@ export function DateControl({
   compact?: boolean;
   className?: string;
 }) {
-  const value = task[field];
+  // Compact cells (board cards, rows) fall back to the start date when there's no due date.
+  const shown: 'dueDate' | 'startDate' = compact && field === 'dueDate' && !task.dueDate && task.startDate ? 'startDate' : field;
+  const value = task[shown];
+  const timeKey = shown === 'dueDate' ? 'dueDateTime' : 'startDateTime';
   return (
     <Popover
       placement="bottom-start"
       render={({ close }) => (
         <DatePicker
-          title={field === 'dueDate' ? 'Due date' : 'Start date'}
+          title={shown === 'dueDate' ? 'Due date' : 'Start date'}
           value={value}
-          onChange={(iso) => {
-            taskActions.update(task, { [field]: iso });
-            close();
+          hasTime={!!task[timeKey]}
+          onChange={(iso, withTime) => {
+            taskActions.update(task, { [shown]: iso, [timeKey]: !!iso && !!withTime });
+            if (!withTime) close();
           }}
         />
       )}
     >
       <button className={cn('flex h-6 items-center gap-1 rounded px-1 text-[13px] hover:bg-hover', className)}>
         {value ? (
-          <span className={cn(field === 'dueDate' ? dueTone(task) : 'text-fg-muted', 'whitespace-nowrap')}>{dueLabel(value)}</span>
+          <span className={cn(shown === 'dueDate' ? dueTone(task) : 'text-fg-muted', 'whitespace-nowrap')}>
+            {shown !== field && <span className="text-fg-faint">Starts </span>}
+            {dueLabel(value, !!task[timeKey])}
+          </span>
         ) : (
           <CalendarDays size={compact ? 13 : 15} className="text-fg-faint" />
         )}

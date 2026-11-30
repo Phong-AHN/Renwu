@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -93,6 +93,14 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
   const template = `minmax(340px, 1fr) ${columns.map((c) => `${columnWidth(c, ctx.fields)}px`).join(' ')} 44px`;
   const minWidth = 380 + columns.reduce((s, c) => s + columnWidth(c, ctx.fields), 0);
   const collapsed = new Set(config.collapsedGroups ?? []);
+  // Done/closed groups (e.g. COMPLETED) start collapsed like ClickUp; opening one is remembered in expandedGroups.
+  const expanded = new Set(config.expandedGroups ?? []);
+  const finished = (g: Group) => g.statusType === 'closed' || g.statusType === 'done';
+  const isCollapsed = (g: Group) => (finished(g) ? !expanded.has(g.key) : collapsed.has(g.key));
+  const toggleGroup = (g: Group) =>
+    finished(g)
+      ? setConfig({ expandedGroups: expanded.has(g.key) ? [...expanded].filter((k) => k !== g.key) : [...expanded, g.key] })
+      : setConfig({ collapsedGroups: collapsed.has(g.key) ? [...collapsed].filter((k) => k !== g.key) : [...collapsed, g.key] });
 
   const toggleSelect = (id: string) =>
     setSelected((s) => {
@@ -158,10 +166,8 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
                 key={g.key}
                 group={g}
                 loc={loc}
-                collapsed={collapsed.has(g.key)}
-                onToggle={() =>
-                  setConfig({ collapsedGroups: collapsed.has(g.key) ? [...collapsed].filter((k) => k !== g.key) : [...collapsed, g.key] })
-                }
+                collapsed={isCollapsed(g)}
+                onToggle={() => toggleGroup(g)}
                 template={template}
                 columns={columns}
                 childrenMap={children}
@@ -265,42 +271,31 @@ function GroupSection({
         <div className="border-t border-line">
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             {group.tasks.map((t) => {
-              const kids = childrenMap.get(t.id) ?? [];
-              const open = mode === 'expanded' ? !openRows.has(t.id) : openRows.has(t.id);
-              return (
-                <div key={t.id}>
-                  <TaskRow
-                    task={t}
-                    groupKey={group.key}
-                    template={template}
-                    columns={columns}
-                    depth={0}
-                    sortable={sortable}
-                    childCount={mode === 'separate' ? 0 : kids.length || t.subtaskCount}
-                    open={open}
-                    onToggleOpen={() => toggleRow(t.id)}
-                    selected={selected.has(t.id)}
-                    onSelect={() => toggleSelect(t.id)}
-                  />
-                  {open &&
-                    kids.map((k) => (
-                      <TaskRow
-                        key={k.id}
-                        task={k}
-                        groupKey={group.key}
-                        template={template}
-                        columns={columns}
-                        depth={1}
-                        sortable={false}
-                        childCount={0}
-                        open={false}
-                        onToggleOpen={() => undefined}
-                        selected={selected.has(k.id)}
-                        onSelect={() => toggleSelect(k.id)}
-                      />
-                    ))}
-                </div>
-              );
+              // Subtasks render recursively, so nested levels (sub-subtasks…) stay reachable.
+              const renderRow = (task: Task, depth: number, seen: Set<string>): React.ReactNode => {
+                const kids = mode === 'separate' || seen.has(task.id) ? [] : (childrenMap.get(task.id) ?? []);
+                const open = mode === 'expanded' ? !openRows.has(task.id) : openRows.has(task.id);
+                const next = new Set(seen).add(task.id);
+                return (
+                  <div key={task.id}>
+                    <TaskRow
+                      task={task}
+                      groupKey={group.key}
+                      template={template}
+                      columns={columns}
+                      depth={depth}
+                      sortable={depth === 0 && sortable}
+                      childCount={mode === 'separate' ? 0 : kids.length || task.subtaskCount}
+                      open={open}
+                      onToggleOpen={() => toggleRow(task.id)}
+                      selected={selected.has(task.id)}
+                      onSelect={() => toggleSelect(task.id)}
+                    />
+                    {open && kids.map((k) => renderRow(k, depth + 1, next))}
+                  </div>
+                );
+              };
+              return renderRow(t, 0, new Set());
             })}
           </SortableContext>
           <InlineAdd group={group} loc={loc} open={adding} setOpen={setAdding} template={template} />
@@ -356,7 +351,7 @@ function TaskRow({
       )}
       onClick={() => !renaming && openTask(task.id)}
     >
-      <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: depth * 28 }}>
+      <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: Math.min(depth, 6) * 24 }}>
         <span
           {...attributes}
           {...listeners}
@@ -438,7 +433,7 @@ function TaskRow({
           >
             <Pencil size={12} />
           </button>
-          {!task.parentId && (
+          {depth < 6 && (
             <button
               title="Add subtask"
               className="icon-btn h-6 w-6"

@@ -11,16 +11,16 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String
-  passwordHash String
-  color        String   @default("#7B68EE")
-  avatarUrl    String?
-  title        String?
-  theme        String   @default("light")
-  createdAt    DateTime @default(now())
-  lastLoginAt  DateTime?
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  passwordHash  String
+  color         String    @default("#7B68EE")
+  avatarUrl     String?
+  title         String?
+  theme         String    @default("light")
+  createdAt     DateTime  @default(now())
+  lastLoginAt   DateTime?
   // Set when an admin invite or an import created this account; cleared on first sign-in.
   // While set, admins of that workspace may issue a temporary password.
   placeholderOf String?
@@ -45,12 +45,12 @@ model User {
 }
 
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  color     String   @default("#7B68EE")
-  prefix    String   @default("RW")
-  taskSeq   Int      @default(0)
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  name         String
+  color        String   @default("#7B68EE")
+  prefix       String   @default("RW")
+  taskSeq      Int      @default(0)
+  createdAt    DateTime @default(now())
   importedFrom String? // e.g. "clickup:2375486"
 
   members       WorkspaceMember[]
@@ -91,6 +91,7 @@ model Space {
   order       Float    @default(0)
   archived    Boolean  @default(false)
   createdAt   DateTime @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   folders   Folder[]
@@ -100,13 +101,14 @@ model Space {
 }
 
 model Folder {
-  id        String   @id @default(cuid())
-  spaceId   String
-  name      String
-  color     String?
-  order     Float    @default(0)
-  archived  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  spaceId    String
+  name       String
+  color      String?
+  order      Float    @default(0)
+  archived   Boolean  @default(false)
+  externalId String? // id in the system this row was imported from (e.g. ClickUp)
+  createdAt  DateTime @default(now())
 
   space Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   lists List[]
@@ -122,6 +124,7 @@ model List {
   order       Float    @default(0)
   archived    Boolean  @default(false)
   createdAt   DateTime @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   space    Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   folder   Folder?  @relation(fields: [folderId], references: [id], onDelete: Cascade)
@@ -145,27 +148,31 @@ model Status {
 }
 
 model Task {
-  id           String    @id @default(cuid())
-  seq          Int
-  workspaceId  String
-  listId       String
-  parentId     String?
-  name         String
-  description  String    @default("")
-  statusId     String
-  priority     Int? // 1 urgent · 2 high · 3 normal · 4 low
-  startDate    DateTime?
-  dueDate      DateTime?
-  timeEstimate Int? // minutes
-  points       Float?
-  order        Float     @default(0)
-  archived     Boolean   @default(false)
-  creatorId    String
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  closedAt     DateTime?
+  id            String    @id @default(cuid())
+  seq           Int
+  workspaceId   String
+  listId        String
+  parentId      String?
+  name          String
+  description   String    @default("")
+  statusId      String
+  priority      Int? // 1 urgent · 2 high · 3 normal · 4 low
+  startDate     DateTime?
+  dueDate       DateTime?
+  timeEstimate  Int? // minutes
+  points        Float?
+  order         Float     @default(0)
+  archived      Boolean   @default(false)
+  creatorId     String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  closedAt      DateTime?
   // Due date for which the worker already sent a reminder (re-arms when the due date changes).
   remindedDueAt DateTime?
+  // True when the date carries a meaningful time of day (otherwise it's an all-day date).
+  dueDateTime   Boolean   @default(false)
+  startDateTime Boolean   @default(false)
+  externalId    String?
 
   workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   list          List               @relation(fields: [listId], references: [id], onDelete: Cascade)
@@ -190,6 +197,7 @@ model Task {
   @@index([workspaceId])
   @@index([parentId])
   @@index([dueDate])
+  @@index([workspaceId, externalId])
 }
 
 model TaskAssignee {
@@ -249,16 +257,17 @@ model ChecklistItem {
 }
 
 model Comment {
-  id        String   @id @default(cuid())
-  taskId    String?
-  docId     String?
-  userId    String
-  parentId  String?
-  body      String
-  resolved  Boolean  @default(false)
-  reactions String   @default("{}") // { "👍": ["userId", ...] }
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  taskId     String?
+  docId      String?
+  userId     String
+  parentId   String?
+  body       String
+  resolved   Boolean  @default(false)
+  reactions  String   @default("{}") // { "👍": ["userId", ...] }
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  externalId String? // id in the system this row was imported from (e.g. ClickUp)
 
   task    Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   doc     Doc?      @relation(fields: [docId], references: [id], onDelete: Cascade)
@@ -282,14 +291,15 @@ model Activity {
 }
 
 model Attachment {
-  id        String   @id @default(cuid())
-  taskId    String
-  userId    String
-  name      String
-  url       String
-  size      Int
-  mimeType  String
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  taskId     String
+  userId     String
+  name       String
+  url        String
+  size       Int
+  mimeType   String
+  createdAt  DateTime @default(now())
+  externalId String? // id in the system this row was imported from (e.g. ClickUp)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -305,6 +315,7 @@ model TimeEntry {
   description String    @default("")
   billable    Boolean   @default(false)
   createdAt   DateTime  @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -333,6 +344,7 @@ model CustomField {
   config      String   @default("{}")
   order       Float    @default(0)
   createdAt   DateTime @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   values    CustomFieldValue[]
@@ -379,6 +391,7 @@ model Doc {
   archived    Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   space     Space?    @relation(fields: [spaceId], references: [id], onDelete: SetNull)
@@ -423,6 +436,7 @@ model Goal {
   dueDate     DateTime?
   ownerId     String
   createdAt   DateTime  @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   owner     User         @relation(fields: [ownerId], references: [id])
@@ -440,6 +454,7 @@ model GoalTarget {
   unit         String?
   listId       String? // for "task" targets: progress = done tasks in list
   order        Float   @default(0)
+  externalId   String? // id in the system this row was imported from (e.g. ClickUp)
 
   goal Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
 }
@@ -486,19 +501,21 @@ model ChatChannel {
   name        String
   description String   @default("")
   createdAt   DateTime @default(now())
+  externalId  String? // id in the system this row was imported from (e.g. ClickUp)
 
   workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages  ChatMessage[]
 }
 
 model ChatMessage {
-  id        String   @id @default(cuid())
-  channelId String
-  userId    String
-  body      String
-  reactions String   @default("{}")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  channelId  String
+  userId     String
+  body       String
+  reactions  String   @default("{}")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  externalId String? // id in the system this row was imported from (e.g. ClickUp)
 
   channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -517,6 +534,8 @@ model ImportJob {
   stats        String    @default("{}")
   log          String    @default("[]")
   options      String    @default("{}")
+  mode         String    @default("new") // new | sync
+  report       String    @default("[]") // per-List reconciliation (ClickUp vs Renwu counts)
   error        String?
   tokenEnc     String? // encrypted source token, wiped when the job ends
   createdAt    DateTime  @default(now())

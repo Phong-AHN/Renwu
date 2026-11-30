@@ -17,7 +17,17 @@ export function serializeJob(j: ImportJob) {
     stats: parseJSON<Record<string, number>>(j.stats, {}),
     log: parseJSON<{ t: string; level: string; msg: string }[]>(j.log, []),
     options: parseJSON<Record<string, boolean>>(j.options, {}),
+    report: parseJSON<unknown[]>(j.report, []),
   };
+}
+
+/** Workspaces this user administers that came from a given ClickUp Workspace (sync targets). */
+async function syncTargets(userId: string, teamId: string) {
+  const rows = await prisma.workspaceMember.findMany({
+    where: { userId, role: { in: ['owner', 'admin'] }, workspace: { importedFrom: `clickup:${teamId}` } },
+    select: { workspace: { select: { id: true, name: true } } },
+  });
+  return rows.map((r) => r.workspace);
 }
 
 function friendly(e: unknown): never {
@@ -35,16 +45,19 @@ router.post('/imports/clickup/connect', async (req, res) => {
   const cu = new ClickUpClient({ token });
   try {
     const [me, teams] = await Promise.all([cu.get('/api/v2/user'), cu.get('/api/v2/team')]);
-    res.json({
-      user: { username: me?.user?.username ?? null, email: me?.user?.email ?? null },
-      teams: (teams?.teams ?? []).map((t: any) => ({
+    const list = [];
+    for (const t of teams?.teams ?? []) {
+      list.push({
         id: String(t.id),
         name: t.name,
         color: t.color ?? null,
         avatar: t.avatar ?? null,
         members: Array.isArray(t.members) ? t.members.length : 0,
-      })),
-    });
+        // Renwu workspaces previously imported from this ClickUp Workspace — can be synced again.
+        imported: await syncTargets(req.userId, String(t.id)),
+      });
+    }
+    res.json({ user: { username: me?.user?.username ?? null, email: me?.user?.email ?? null }, teams: list });
   } catch (e) {
     friendly(e);
   }
@@ -64,9 +77,12 @@ router.post('/imports/clickup', async (req, res) => {
           docs: z.boolean(),
           goals: z.boolean(),
           chat: z.boolean(),
+          overwrite: z.boolean(),
         })
         .partial()
         .default({}),
+      /** Sync into this existing (previously imported) workspace instead of creating a new one. */
+      syncWorkspaceId: z.string().optional(),
     })
     .parse(req.body);
   const active = await prisma.importJob.findFirst({ where: { userId: req.userId, status: { in: ['pending', 'running'] } } });
@@ -80,6 +96,8 @@ router.post('/imports/clickup', async (req, res) => {
     friendly(e);
   }
   if (!team) throw badRequest('That ClickUp Workspace is not accessible with this token.');
+  if (body.syncWorkspaceId && !(await syncTargets(req.userId, String(team.id))).some((w) => w.id === body.syncWorkspaceId))
+    throw badRequest('You can only sync into a workspace you administer that was imported from this ClickUp Workspace.');
 
   const job = await prisma.importJob.create({
     data: {
@@ -87,7 +105,9 @@ router.post('/imports/clickup', async (req, res) => {
       source: 'clickup',
       externalId: String(team.id),
       externalName: String(team.name),
-      options: JSON.stringify({ ...DEFAULT_OPTIONS, ...body.options }),
+      mode: body.syncWorkspaceId ? 'sync' : 'new',
+      workspaceId: body.syncWorkspaceId ?? null,
+      options: JSON.stringify({ ...DEFAULT_OPTIONS, ...body.options, overwrite: !!body.syncWorkspaceId && !!body.options.overwrite }),
       tokenEnc: encryptSecret(body.token),
       phase: 'Queued',
     },
@@ -124,7 +144,7 @@ export async function failInterruptedImports() {
     where: { status: { in: ['pending', 'running'] } },
     data: {
       status: 'failed',
-      error: 'Interrupted by a server restart. Start the import again (a new workspace will be created).',
+      error: 'Interrupted by a server restart. Run it again — choose "Sync" to continue in the same workspace without duplicates.',
       tokenEnc: null,
       finishedAt: new Date(),
     },

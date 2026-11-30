@@ -42,6 +42,8 @@ export function serializeTask(t: TaskWithInclude) {
     priority: t.priority,
     startDate: t.startDate,
     dueDate: t.dueDate,
+    startDateTime: t.startDateTime,
+    dueDateTime: t.dueDateTime,
     timeEstimate: t.timeEstimate,
     points: t.points,
     order: t.order,
@@ -248,6 +250,8 @@ export interface TaskPatch {
   priority?: number | null;
   startDate?: string | null;
   dueDate?: string | null;
+  startDateTime?: boolean;
+  dueDateTime?: boolean;
   timeEstimate?: number | null;
   points?: number | null;
   order?: number;
@@ -335,6 +339,9 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
       }
     }
   }
+  for (const key of ['startDateTime', 'dueDateTime'] as const) {
+    if (patch[key] !== undefined && patch[key] !== task[key]) data[key] = patch[key];
+  }
   if (patch.timeEstimate !== undefined && patch.timeEstimate !== task.timeEstimate) {
     data.timeEstimate = patch.timeEstimate;
     activities.push(['time_estimate', { from: task.timeEstimate, to: patch.timeEstimate }]);
@@ -350,6 +357,11 @@ export async function applyTaskPatch(taskId: string, patch: TaskPatch, userId: s
       const parent = await prisma.task.findUnique({ where: { id: patch.parentId } });
       if (!parent || parent.workspaceId !== task.workspaceId) throw badRequest('Invalid parent');
       data.parentId = parent.id;
+      // Refuse cycles: the new parent can't be this task's own descendant.
+      for (let p: string | null = parent.parentId, hops = 0; p && hops < 50; hops++) {
+        if (p === task.id) throw badRequest('A task cannot become a subtask of its own subtask');
+        p = (await prisma.task.findUnique({ where: { id: p }, select: { parentId: true } }))?.parentId ?? null;
+      }
       if (parent.listId !== targetListId) {
         data.listId = parent.listId;
         const statuses = await effectiveStatuses(parent.listId);

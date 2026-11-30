@@ -20,6 +20,7 @@ import {
   Upload,
   X,
   CornerDownRight,
+  GitBranch,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { taskActions, useMe, useWorkspace } from '../../lib/hooks';
@@ -88,6 +89,11 @@ export function Subtasks({ task }: { task: TaskDetail }) {
           <div key={s.id} onClick={() => openTask(s.id)} className="group flex h-9 cursor-pointer items-center gap-2 border-b border-line px-2 last:border-b-0 hover:bg-hover">
             <StatusControl task={s} variant="dot" />
             <span className={cn('flex-1 truncate text-[13px]', isDone(s.status.type) && 'text-fg-muted line-through')}>{s.name}</span>
+            {s.subtaskCount > 0 && (
+              <span className="flex items-center gap-0.5 text-[11px] text-fg-faint" title="Subtasks">
+                <GitBranch size={12} /> {s.subtaskDone}/{s.subtaskCount}
+              </span>
+            )}
             <span className="text-[11px] font-semibold tracking-wide text-fg-faint uppercase opacity-0 group-hover:opacity-100">{s.status.name}</span>
             <AssigneeControl task={s} size="xs" max={2} />
             <DateControl task={s} compact />

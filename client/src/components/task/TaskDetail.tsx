@@ -27,11 +27,14 @@ import {
   X,
   Settings2,
   ArrowUpRight,
+  GitBranch,
 } from 'lucide-react';
 import { api, errorMessage, getSocket, onSocket, queryClient } from '../../lib/api';
 import { taskActions, useMe, useTaskDetail, useWorkspace } from '../../lib/hooks';
 import type { TaskDetail as TTaskDetail } from '../../lib/types';
 import { cn, copyToClipboard, customId, isDone } from '../../lib/utils';
+
+const isEmptyValue = (v: unknown) => v === null || v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length);
 import { useUI } from '../../store/ui';
 import { MenuItem, Popover, Tooltip } from '../ui/Popover';
 import { Avatar, AvatarGroup } from '../ui/Avatar';
@@ -40,7 +43,7 @@ import { confirmDialog } from '../ui/Modal';
 import { RichEditor } from '../editor/RichEditor';
 import { AssigneeControl, DateControl, EstimateControl, FieldControl, PointsControl, PriorityControl, StatusControl, TagsControl } from './controls';
 import { AssigneeMenu, ListPicker } from './pickers';
-import { Attachments, Checklists, Relationships, Subtasks, TimeTracker, uploadFiles } from './TaskSections';
+import { Attachments, Checklists, Relationships, Subtasks, TaskSearchMenu, TimeTracker, uploadFiles } from './TaskSections';
 import { ActivityPanel } from './ActivityPanel';
 import { CreateFieldModal } from './CreateFieldModal';
 
@@ -119,6 +122,13 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
   const [name, setName] = useState(task.name);
   const [dragging, setDragging] = useState(false);
   const [fieldModal, setFieldModal] = useState(false);
+  // Custom Fields start collapsed (ClickUp-style); the choice is remembered per browser.
+  const [fieldsOpen, setFieldsOpen] = useState(() => localStorage.getItem('renwu-fields-open') === '1');
+  const toggleFields = () =>
+    setFieldsOpen((v) => {
+      localStorage.setItem('renwu-fields-open', v ? '0' : '1');
+      return !v;
+    });
   const descTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastDesc = useRef(task.description);
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -252,6 +262,24 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
                   <MoveRight size={15} className="text-fg-muted" /> <span className="flex-1">Move</span> <ChevronRight size={13} className="text-fg-faint" />
                 </button>
               </Popover>
+              <Popover
+                placement="left-start"
+                render={({ close: c2 }) => (
+                  <TaskSearchMenu
+                    excludeId={task.id}
+                    onPick={(t) => (c2(), close(), taskActions.update(task, { parentId: t.id }).then(() => toast.success(`Now a subtask of "${t.name}"`)))}
+                  />
+                )}
+              >
+                <button className="menu-item">
+                  <GitBranch size={15} className="text-fg-muted" /> <span className="flex-1">Make subtask of…</span> <ChevronRight size={13} className="text-fg-faint" />
+                </button>
+              </Popover>
+              {task.parentId && (
+                <MenuItem icon={<ArrowUpRight size={15} />} onClick={() => (close(), taskActions.update(task, { parentId: null }), toast.success('Converted to a task'))}>
+                  Convert to task
+                </MenuItem>
+              )}
               <MenuItem icon={<Archive size={15} />} onClick={() => (close(), taskActions.update(task, { archived: !task.archived }), toast.success(task.archived ? 'Task restored' : 'Task archived'))}>
                 {task.archived ? 'Unarchive' : 'Archive'}
               </MenuItem>
@@ -407,26 +435,35 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
             {/* Custom fields */}
             <div className="mt-5">
               <div className="mb-1 flex items-center gap-2">
-                <h3 className="text-[13px] font-semibold text-fg-muted">Custom Fields</h3>
+                <button onClick={toggleFields} className="flex items-center gap-1 rounded px-1 py-0.5 text-[13px] font-semibold text-fg-muted hover:bg-hover hover:text-fg">
+                  <ChevronRight size={14} className={cn('transition-transform', fieldsOpen && 'rotate-90')} />
+                  Custom Fields
+                  {fields.length > 0 && (
+                    <span className="ml-1 text-xs font-normal text-fg-faint">
+                      {fields.filter((f) => !isEmptyValue(task.fields[f.id])).length}/{fields.length} filled
+                    </span>
+                  )}
+                </button>
                 <div className="flex-1" />
                 <button className="btn btn-ghost btn-sm" onClick={() => setFieldModal(true)}>
                   <Settings2 size={13} /> Add field
                 </button>
               </div>
-              {fields.length ? (
-                <div className="overflow-hidden rounded-lg border border-line">
-                  {fields.map((f) => (
-                    <div key={f.id} className="flex min-h-9 items-center border-b border-line last:border-b-0">
-                      <div className="w-[180px] shrink-0 self-stretch border-r border-line bg-subtle px-3 py-2 text-[13px] text-fg-muted">{f.name}</div>
-                      <div className="min-w-0 flex-1 px-2">
-                        <FieldControl task={task} field={f} />
+              {fieldsOpen &&
+                (fields.length ? (
+                  <div className="overflow-hidden rounded-lg border border-line">
+                    {fields.map((f) => (
+                      <div key={f.id} className="flex min-h-9 items-center border-b border-line last:border-b-0">
+                        <div className="w-[180px] shrink-0 self-stretch border-r border-line bg-subtle px-3 py-2 text-[13px] text-fg-muted">{f.name}</div>
+                        <div className="min-w-0 flex-1 px-2">
+                          <FieldControl task={task} field={f} />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-fg-faint">No custom fields in this location yet.</p>
-              )}
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-fg-faint">No custom fields in this location yet.</p>
+                ))}
             </div>
 
             {/* Description */}
@@ -443,7 +480,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
             </div>
 
             <div className="mt-8 space-y-8 pb-10">
-              {!task.parentId && <Subtasks task={task} />}
+              <Subtasks task={task} />
               <Checklists task={task} />
               <Attachments task={task} />
             </div>

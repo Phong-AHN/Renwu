@@ -99,7 +99,7 @@ export interface CustomField {
   type: FieldType;
   spaceId: string | null;
   listId: string | null;
-  config: { options?: FieldOption[]; currency?: string; max?: number; precision?: number };
+  config: { options?: FieldOption[]; currency?: string; max?: number; precision?: number; listIds?: string[] };
   order: number;
 }
 
@@ -133,6 +133,8 @@ export interface Task {
   priority: number | null;
   startDate: string | null;
   dueDate: string | null;
+  dueDateTime?: boolean;
+  startDateTime?: boolean;
   timeEstimate: number | null;
   points: number | null;
   order: number;
@@ -272,6 +274,7 @@ export interface ViewConfig {
   calendarMode?: 'month' | 'week';
   ganttZoom?: 'day' | 'week' | 'month';
   collapsedGroups?: string[];
+  expandedGroups?: string[];
   showEmptyGroups?: boolean;
   showArchived?: boolean;
 }

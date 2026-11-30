@@ -12,7 +12,7 @@ const router = Router();
 export const DEFAULT_VIEW_CONFIG = {
   groupBy: 'status',
   subtasks: 'collapsed',
-  showClosed: false,
+  showClosed: true,
   columns: ['assignees', 'dueDate', 'priority'],
   filters: [],
   filterMatch: 'all',

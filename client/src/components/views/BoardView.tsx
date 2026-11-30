@@ -13,13 +13,13 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CheckSquare, ChevronsLeftRight, CircleDot, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { CheckSquare, ChevronsLeftRight, CircleDot, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus, Timer } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { taskActions, useWorkspace, type WorkspaceData } from '../../lib/hooks';
 import type { Location, Task, ViewConfig } from '../../lib/types';
 import { type Group, type ViewContext, arrangeSubtasks, groupCreateDefaults, groupTasks, sortTasks } from '../../lib/taskView';
-import { PALETTE, cn, customId, isDone, orderBetween } from '../../lib/utils';
+import { PALETTE, cn, customId, isDone, orderBetween, formatDuration, formatMinutes } from '../../lib/utils';
 import { useUI } from '../../store/ui';
 import { Avatar } from '../ui/Avatar';
 import { ColorSwatches, StatusPill, TagChip } from '../ui/misc';
@@ -297,6 +297,12 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
         <PriorityControl task={task} />
         <div className="flex-1" />
         <span className="flex items-center gap-2 text-[11px] text-fg-faint">
+          {(task.timeSpent > 0 || !!task.timeEstimate) && (
+            <span className="flex items-center gap-0.5" title={`Tracked${task.timeEstimate ? ' / estimated' : ''}`}>
+              <Timer size={11} /> {task.timeSpent > 0 ? formatDuration(task.timeSpent) : '0m'}
+              {task.timeEstimate ? <span className="text-fg-faint/80">/ {formatMinutes(task.timeEstimate)}</span> : null}
+            </span>
+          )}
           {task.subtaskCount > 0 && (
             <span className="flex items-center gap-0.5">
               <GitBranch size={11} /> {task.subtaskCount}
