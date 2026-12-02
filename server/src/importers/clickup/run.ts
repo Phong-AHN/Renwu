@@ -11,7 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import { prisma, parseJSON } from '../../lib/core.js';
-import { emitToUser, joinUserToWorkspace } from '../../lib/realtime.js';
+import { emitToUser, invalidate, joinUserToWorkspace } from '../../lib/realtime.js';
 import { decryptSecret } from '../../lib/secrets.js';
 import { administersAllWorkspacesOf } from '../../lib/access.js';
 import { UPLOAD_DIR, storedName } from '../../lib/uploads.js';
@@ -43,6 +43,36 @@ export interface ImportOptions {
   chat: boolean;
   /** Sync only: overwrite tasks that already exist with ClickUp's values (default: only fill gaps). */
   overwrite: boolean;
+  /** Sync only: members to take out of the workspace because they are no longer in the ClickUp Workspace. */
+  removeMemberIds?: string[];
+}
+
+const placeholderEmail = (cuId: unknown) => `clickup-${cuId}@import.renwu.local`;
+
+/** E-mail addresses (as stored in Renwu) of the people currently in a ClickUp Workspace. */
+function rosterEmails(team: any): Set<string> {
+  const out = new Set<string>();
+  for (const m of team?.members ?? []) {
+    const u = m?.user ?? m;
+    if (!u?.id) continue;
+    out.add(placeholderEmail(u.id));
+    if (u.email) out.add(String(u.email).trim().toLowerCase());
+  }
+  return out;
+}
+
+/**
+ * Members of a previously imported workspace who are no longer in the ClickUp Workspace
+ * (left or were deactivated there). The owner and the person running the sync always stay.
+ */
+export async function formerMembersOf(workspaceId: string, team: any, keepUserId: string) {
+  const active = rosterEmails(team);
+  const rows = await prisma.workspaceMember.findMany({
+    where: { workspaceId, role: { not: 'owner' }, userId: { not: keepUserId } },
+    include: { user: { select: { id: true, name: true, email: true, color: true, avatarUrl: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  return rows.filter((r) => !active.has(r.user.email.toLowerCase())).map((r) => ({ ...r.user, role: r.role }));
 }
 
 export const DEFAULT_OPTIONS: ImportOptions = {
@@ -283,7 +313,7 @@ async function importTeam(
     const key = String(cuUser.id);
     const known = userMap.get(key);
     if (known) return known;
-    const email = String(cuUser.email || `clickup-${key}@import.renwu.local`).trim().toLowerCase();
+    const email = String(cuUser.email || placeholderEmail(key)).trim().toLowerCase();
     let user = await prisma.user.findUnique({ where: { email } });
     // A never-used account from an earlier import/invite by this same admin moves to the new
     // workspace, so temporary passwords can be issued from here.
@@ -303,14 +333,18 @@ async function importTeam(
       });
       rep.inc('membersCreated');
     }
-    await prisma.workspaceMember.upsert({
-      where: { workspaceId_userId: { workspaceId: ws.id, userId: user.id } },
-      create: { workspaceId: ws.id, userId: user.id, role },
-      update: {},
-    });
     const mapped = { id: user.id, name: user.name };
     userMap.set(key, mapped);
-    rep.inc('members');
+    // Only people currently in the ClickUp Workspace become members. Former members still get an
+    // account so their tasks, comments and history show who did what, but they don't join.
+    if (rosterIds.has(key)) {
+      await prisma.workspaceMember.upsert({
+        where: { workspaceId_userId: { workspaceId: ws.id, userId: user.id } },
+        create: { workspaceId: ws.id, userId: user.id, role },
+        update: {},
+      });
+      rep.inc('members');
+    } else rep.inc('formerMembers');
     return mapped;
   };
   const userOr = async (cuUser: any) => (await ensureUser(cuUser))?.id ?? importer.id;
@@ -322,6 +356,22 @@ async function importTeam(
     await ensureUser(u, ROLE[Number(u.role ?? m.role)] ?? 'member');
   }
   rep.info(`${rosterIds.size} members mapped (${rep.stats.membersCreated ?? 0} new accounts)`);
+
+  if (syncing && options.removeMemberIds?.length) {
+    // Re-check against the live roster: only people who really left ClickUp are removed.
+    const former = new Map((await formerMembersOf(ws.id, team, importerId)).map((u) => [u.id, u]));
+    const gone = options.removeMemberIds.filter((id) => former.has(id));
+    if (gone.length) {
+      await prisma.workspaceMember.deleteMany({ where: { workspaceId: ws.id, userId: { in: gone } } });
+      await prisma.spaceMember.deleteMany({ where: { userId: { in: gone }, space: { workspaceId: ws.id } } });
+      await prisma.chatChannelMember.deleteMany({ where: { userId: { in: gone }, channel: { workspaceId: ws.id } } });
+      rep.inc('membersRemoved', gone.length);
+      rep.info(`Removed ${gone.length} former member(s) no longer in ClickUp: ${gone.map((id) => former.get(id)!.name).join(', ')} — their tasks, comments and history are kept`);
+      invalidate(ws.id, [['bootstrap', ws.id], ['tasks']]);
+    }
+    const skipped = options.removeMemberIds.length - gone.length;
+    if (skipped) rep.warn(`${skipped} selected member(s) were kept because they are still in ClickUp or own the workspace`);
+  }
 
   /* ---------- 3. Spaces, folders, lists, statuses ---------- */
   await rep.startPhase('Copying Spaces, Folders and Lists', 5, 12);
@@ -469,8 +519,9 @@ async function importTeam(
       // Private in ClickUp → private in Renwu, shared with the people ClickUp lists on the Space.
       const people = new Set([importer.id]);
       for (const m of Array.isArray(sp.members) ? sp.members : []) {
-        const u = await ensureUser(m?.user ?? m);
-        if (u) people.add(u.id);
+        const cuUser = m?.user ?? m;
+        const u = await ensureUser(cuUser);
+        if (u && rosterIds.has(String(cuUser?.id))) people.add(u.id);
       }
       await prisma.spaceMember.createMany({ data: [...people].map((userId) => ({ spaceId, userId })), skipDuplicates: true });
       if (!Array.isArray(sp.members))
@@ -611,7 +662,7 @@ async function importTeam(
 
   /* ---------- 6. Save tasks ---------- */
   await rep.startPhase(syncing ? 'Saving new and changed tasks' : 'Saving tasks', 40, 48);
-  // Users referenced on tasks who are no longer in the Workspace become guests.
+  // Users referenced on tasks who are no longer in the Workspace get an account (not a membership).
   for (const t of all) {
     for (const u of [t.creator, ...(t.assignees ?? []), ...(t.watchers ?? [])]) if (u?.id) await ensureUser(u, rosterIds.has(String(u.id)) ? 'member' : 'guest');
   }

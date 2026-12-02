@@ -4,7 +4,7 @@ import type { ImportJob } from '@prisma/client';
 import { prisma, badRequest, notFound, parseJSON } from '../lib/core.js';
 import { encryptSecret } from '../lib/secrets.js';
 import { ClickUpClient, ClickUpError } from '../importers/clickup/client.js';
-import { DEFAULT_OPTIONS, isImportRunning, startImport } from '../importers/clickup/run.js';
+import { DEFAULT_OPTIONS, formerMembersOf, isImportRunning, startImport } from '../importers/clickup/run.js';
 
 const router = Router();
 
@@ -16,7 +16,7 @@ export function serializeJob(j: ImportJob) {
     ...rest,
     stats: parseJSON<Record<string, number>>(j.stats, {}),
     log: parseJSON<{ t: string; level: string; msg: string }[]>(j.log, []),
-    options: parseJSON<Record<string, boolean>>(j.options, {}),
+    options: parseJSON<Record<string, unknown>>(j.options, {}),
     report: parseJSON<unknown[]>(j.report, []),
   };
 }
@@ -53,8 +53,11 @@ router.post('/imports/clickup/connect', async (req, res) => {
         color: t.color ?? null,
         avatar: t.avatar ?? null,
         members: Array.isArray(t.members) ? t.members.length : 0,
-        // Renwu workspaces previously imported from this ClickUp Workspace — can be synced again.
-        imported: await syncTargets(req.userId, String(t.id)),
+        // Renwu workspaces previously imported from this ClickUp Workspace — can be synced again,
+        // with the members who are no longer in ClickUp (offered for removal).
+        imported: await Promise.all(
+          (await syncTargets(req.userId, String(t.id))).map(async (w) => ({ ...w, former: await formerMembersOf(w.id, t, req.userId) })),
+        ),
       });
     }
     res.json({ user: { username: me?.user?.username ?? null, email: me?.user?.email ?? null }, teams: list });
@@ -83,6 +86,8 @@ router.post('/imports/clickup', async (req, res) => {
         .default({}),
       /** Sync into this existing (previously imported) workspace instead of creating a new one. */
       syncWorkspaceId: z.string().optional(),
+      /** Sync only: members to remove because they are no longer in the ClickUp Workspace. */
+      removeMemberIds: z.array(z.string()).max(1000).default([]),
     })
     .parse(req.body);
   const active = await prisma.importJob.findFirst({ where: { userId: req.userId, status: { in: ['pending', 'running'] } } });
@@ -107,7 +112,12 @@ router.post('/imports/clickup', async (req, res) => {
       externalName: String(team.name),
       mode: body.syncWorkspaceId ? 'sync' : 'new',
       workspaceId: body.syncWorkspaceId ?? null,
-      options: JSON.stringify({ ...DEFAULT_OPTIONS, ...body.options, overwrite: !!body.syncWorkspaceId && !!body.options.overwrite }),
+      options: JSON.stringify({
+        ...DEFAULT_OPTIONS,
+        ...body.options,
+        overwrite: !!body.syncWorkspaceId && !!body.options.overwrite,
+        removeMemberIds: body.syncWorkspaceId ? body.removeMemberIds : [],
+      }),
       tokenEnc: encryptSecret(body.token),
       phase: 'Queued',
     },

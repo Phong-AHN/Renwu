@@ -114,6 +114,10 @@ points, checklist, phụ thuộc/liên kết, comment + reply + @mention + react
 được tải về; link ngoài giữ nguyên dạng link), time tracking, Docs (cả trang con), Goals + target, kênh chat
 public cùng tin nhắn.
 
+**Thành viên:** chỉ những người đang có trong ClickUp Workspace mới thành thành viên. Người đã rời ClickUp vẫn có
+tài khoản (để task, comment, lịch sử hiện đúng tên) nhưng không vào workspace. Khi **Sync**, Renwu liệt kê các thành
+viên không còn trên ClickUp (đánh dấu sẵn) để gỡ khỏi workspace; task, comment và lịch sử của họ được giữ nguyên.
+
 Field **Location** của ClickUp được chép kèm toạ độ để hiện trên Map view (workspace import trước đây sẽ được
 nâng cấp field tại chỗ khi chạy Sync).
 

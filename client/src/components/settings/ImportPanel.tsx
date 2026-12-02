@@ -21,7 +21,7 @@ export interface ImportJob {
   progress: number;
   stats: Record<string, number>;
   log: { t: string; level: 'info' | 'warn' | 'error'; msg: string }[];
-  options: Record<string, boolean>;
+  options: Record<string, unknown>;
   mode: 'new' | 'sync';
   report: ReportRow[];
   error: string | null;
@@ -42,7 +42,17 @@ interface Team {
   name: string;
   color: string | null;
   members: number;
-  imported: { id: string; name: string }[];
+  /** Previously imported workspaces, with their members who are no longer in this ClickUp Workspace. */
+  imported: { id: string; name: string; former: FormerMember[] }[];
+}
+
+interface FormerMember {
+  id: string;
+  name: string;
+  email: string;
+  color: string;
+  avatarUrl: string | null;
+  role: string;
 }
 
 const OPTIONS: { key: string; label: string; hint: string }[] = [
@@ -57,6 +67,7 @@ const OPTIONS: { key: string; label: string; hint: string }[] = [
 
 const STAT_LABELS: [string, string][] = [
   ['members', 'Members'],
+  ['membersRemoved', 'Members removed'],
   ['spaces', 'Spaces'],
   ['lists', 'Lists'],
   ['tasks', 'Tasks'],
@@ -132,6 +143,11 @@ function ClickUpWizard() {
   const [overwrite, setOverwrite] = useState(false);
   const team = account?.teams.find((t) => t.id === teamId);
   useEffect(() => setTarget(team?.imported[0]?.id ?? ''), [teamId, account]);
+  const former = team?.imported.find((w) => w.id === target)?.former ?? [];
+  // Members who left ClickUp are selected for removal by default; untick anyone to keep.
+  const [keep, setKeep] = useState<Set<string>>(new Set());
+  useEffect(() => setKeep(new Set()), [target, account]);
+  const removeIds = former.filter((u) => !keep.has(u.id)).map((u) => u.id);
 
   const connect = async () => {
     setBusy(true);
@@ -148,6 +164,15 @@ function ClickUpWizard() {
   };
 
   const start = async () => {
+    if (target && removeIds.length) {
+      const ok = await confirmDialog({
+        title: `Remove ${removeIds.length} former member(s)?`,
+        message: 'They leave this workspace and its member lists. Their tasks, comments and history are kept. You can invite them again later.',
+        confirmText: 'Remove and sync',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     try {
       await api.post<ImportJob>('/imports/clickup', {
@@ -155,6 +180,7 @@ function ClickUpWizard() {
         teamId,
         options: { ...options, overwrite: !!target && overwrite },
         syncWorkspaceId: target || undefined,
+        removeMemberIds: target ? removeIds : [],
       });
       setToken('');
       setAccount(null);
@@ -275,6 +301,51 @@ function ClickUpWizard() {
               )}
             </div>
           </div>
+          {target && former.length > 0 && (
+            <div data-testid="former-members">
+              <div className="mb-1 text-xs font-semibold text-fg-muted">Members no longer in ClickUp</div>
+              <p className="mb-2 text-xs text-fg-faint">
+                {team!.members} people are active in “{team!.name}” on ClickUp. These {former.length} are in Renwu but not there any more — ticked people are removed from
+                the workspace. Their tasks, comments and history stay.
+              </p>
+              <div className="max-h-[280px] overflow-y-auto rounded-lg border border-line">
+                {former.map((u) => (
+                  <label key={u.id} className="flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 last:border-0 hover:bg-hover">
+                    <input
+                      type="checkbox"
+                      className="accent-[#7b68ee]"
+                      checked={!keep.has(u.id)}
+                      onChange={(e) =>
+                        setKeep((k) => {
+                          const n = new Set(k);
+                          if (e.target.checked) n.delete(u.id);
+                          else n.add(u.id);
+                          return n;
+                        })
+                      }
+                    />
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: u.color || '#7B68EE' }}>
+                      {u.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px]">{u.name}</span>
+                      <span className="block truncate text-[11px] text-fg-faint">{u.email.endsWith('@import.renwu.local') ? 'No e-mail from ClickUp' : u.email}</span>
+                    </span>
+                    <span className="text-[11px] text-fg-faint capitalize">{u.role}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="mt-1.5 flex items-center gap-3 text-xs">
+                <span className="text-fg-muted">{removeIds.length} will be removed</span>
+                <button className="text-primary hover:underline" onClick={() => setKeep(new Set())}>
+                  Select all
+                </button>
+                <button className="text-primary hover:underline" onClick={() => setKeep(new Set(former.map((u) => u.id)))}>
+                  Keep everyone
+                </button>
+              </div>
+            </div>
+          )}
           <div>
             <div className="mb-2 text-xs font-semibold text-fg-muted">Include</div>
             <div className="grid gap-2 sm:grid-cols-2">

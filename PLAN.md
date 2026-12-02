@@ -179,3 +179,13 @@ Quyết định đáng chú ý:
   socket; `leave` đến trước khi `join` (bất đồng bộ) xong cũng được xử lý. Ô chữ của sticky mới bị mất focus
   do `mousedown` → `preventDefault` ở `pointerdown` của canvas.
 - Giới hạn: trạng thái chung nằm trong tiến trình web → một replica web.
+
+## 12. Chỉ giữ thành viên còn hoạt động trên ClickUp (2026-12-02)
+- Trước đây người được nhắc trên task nhưng đã rời ClickUp được thêm làm guest → danh sách People dài hơn số
+  người thật. Giờ họ chỉ có tài khoản (giữ tên tác giả/người được giao), không có membership.
+- Màn Sync lấy danh sách thành viên hiện tại từ ClickUp (`/team`), so theo e-mail (hoặc e-mail giữ chỗ
+  `clickup-<id>@import.renwu.local`) và liệt kê người không còn ở đó, đánh dấu sẵn; bỏ dấu để giữ. Có hộp xác nhận.
+- Lúc chạy, server kiểm tra lại với danh sách ClickUp mới nhất: chủ workspace, người chạy sync và người vẫn còn
+  trên ClickUp không bao giờ bị gỡ. Gỡ = xoá WorkspaceMember + SpaceMember + ChatChannelMember trong workspace đó;
+  giữ nguyên task được giao, comment, time entry, lịch sử.
+
