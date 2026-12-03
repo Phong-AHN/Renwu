@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders, LayoutTemplate, Shapes, ShieldCheck, Webhook } from 'lucide-react';
+import { Building2, Check, Copy, Download, KeyRound, Monitor, Moon, Palette, Pencil, Plus, Settings2, Sun, Tags as TagsIcon, Trash2, User as UserIcon, UserPlus, Users, Sliders, LayoutTemplate, Shapes, ShieldCheck, Webhook, CalendarSync } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useWorkspace } from '../lib/hooks';
 import { useAuth } from '../store/auth';
@@ -13,7 +13,7 @@ import { ColorSwatches, SpaceIcon, TagChip } from '../components/ui/misc';
 import { Popover } from '../components/ui/Popover';
 import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/ui/Modal';
 import { TaskTypesSettings, TemplatesSettings } from '../components/settings/LibrarySettings';
-import { ApiTokensSettings, AvatarUploader, NotificationSettings, SecuritySettings, WebhooksSettings } from '../components/settings/AccountSettings';
+import { ApiTokensSettings, AvatarUploader, CalendarSyncSettings, NotificationSettings, SecuritySettings, WebhooksSettings } from '../components/settings/AccountSettings';
 import { ImportPanel } from '../components/settings/ImportPanel';
 import { CreateFieldModal, FIELD_TYPES } from '../components/task/CreateFieldModal';
 
@@ -21,6 +21,7 @@ const TABS = [
   { id: 'profile', label: 'My profile', icon: <UserIcon size={15} />, group: 'Account' },
   { id: 'preferences', label: 'Preferences', icon: <Sliders size={15} />, group: 'Account' },
   { id: 'security', label: 'Security', icon: <ShieldCheck size={15} />, group: 'Account' },
+  { id: 'calendar', label: 'Calendar sync', icon: <CalendarSync size={15} />, group: 'Account' },
   { id: 'api', label: 'API', icon: <KeyRound size={15} />, group: 'Account' },
   { id: 'workspace', label: 'Workspace', icon: <Building2 size={15} />, group: 'Workspace' },
   { id: 'members', label: 'People', icon: <Users size={15} />, group: 'Workspace' },
@@ -74,6 +75,7 @@ export default function SettingsPage() {
           {tab === 'preferences' && <Preferences />}
           {tab === 'security' && <SecuritySettings />}
           {tab === 'api' && <ApiTokensSettings />}
+          {tab === 'calendar' && <CalendarSyncSettings />}
           {tab === 'webhooks' && <WebhooksSettings />}
           {tab === 'workspace' && <WorkspaceSettings />}
           {tab === 'members' && <Members />}

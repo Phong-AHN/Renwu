@@ -2,7 +2,7 @@ import { FEATURES } from '../../lib/features';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook, LogOut } from 'lucide-react';
+import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook, LogOut, CalendarSync, RefreshCw } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import { cn, copyToClipboard, timeAgo } from '../../lib/utils';
@@ -226,6 +226,88 @@ export function SecuritySettings() {
         >
           Sign out others
         </button>
+      </div>
+    </>
+  );
+}
+
+/* ----------------------------- Calendar sync ----------------------------- */
+
+export function CalendarSyncSettings() {
+  const wd = useWorkspace()!;
+  const { data, refetch } = useQuery({ queryKey: ['calendar-feed', wd.ws.id], queryFn: () => api.get<{ url: string; scope: 'mine' | 'all' } | null>(`/calendar-feed?workspaceId=${wd.ws.id}`) });
+  const save = async (body: { scope: 'mine' | 'all'; regenerate?: boolean }) => {
+    try {
+      await api.post('/calendar-feed', { workspaceId: wd.ws.id, ...body });
+      await refetch();
+      if (body.regenerate) toast.success('New link created — the old one stopped working');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const off = async () => {
+    if (!(await confirmDialog({ title: 'Turn off calendar sync?', message: 'Calendars subscribed to this link stop updating.', confirmText: 'Turn off', danger: true }))) return;
+    await api.del(`/calendar-feed?workspaceId=${wd.ws.id}`);
+    refetch();
+  };
+  const scope = data?.scope ?? 'mine';
+  return (
+    <>
+      <Header title="Calendar sync" description={`See your tasks from “${wd.ws.name}” in Google Calendar, Outlook or Apple Calendar.`} />
+      <div className="card space-y-4 p-5">
+        <div className="space-y-2">
+          {(
+            [
+              ['mine', 'Tasks assigned to me', 'Your own work, by start and due date.'],
+              ['all', 'Everything I can see', 'All dated tasks in the Spaces you have access to.'],
+            ] as const
+          ).map(([k, label, hint]) => (
+            <label key={k} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', scope === k ? 'border-primary bg-primary-soft/40' : 'border-line hover:bg-hover')}>
+              <input type="radio" className="mt-0.5 accent-[#7b68ee]" checked={scope === k} onChange={() => (data ? save({ scope: k }) : null)} disabled={!data} />
+              <span>
+                <span className="block text-[13px] font-medium">{label}</span>
+                <span className="block text-xs text-fg-muted">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {data ? (
+          <>
+            <div>
+              <div className="mb-1.5 text-xs font-semibold text-fg-muted">Your private calendar link</div>
+              <div className="flex gap-1.5">
+                <input readOnly className="input h-9 flex-1 font-mono text-xs" value={data.url} onFocus={(e) => e.target.select()} data-testid="calendar-url" />
+                <button className="btn btn-primary btn-sm h-9" onClick={() => (copyToClipboard(data.url), toast.success('Link copied'))}>
+                  <Copy size={13} /> Copy
+                </button>
+              </div>
+              <p className="mt-1.5 text-xs text-fg-faint">Keep it private: anyone with this link can see these tasks. Calendars refresh it every few hours.</p>
+            </div>
+            <ul className="space-y-1 rounded-lg bg-subtle p-3 text-[12.5px] text-fg-muted">
+              <li>
+                <b className="text-fg">Google Calendar:</b> Other calendars <b>+</b> → From URL → paste the link → Add calendar.
+              </li>
+              <li>
+                <b className="text-fg">Outlook:</b> Add calendar → Subscribe from web → paste the link.
+              </li>
+              <li>
+                <b className="text-fg">Apple Calendar:</b> File → New Calendar Subscription → paste the link.
+              </li>
+            </ul>
+            <div className="flex gap-2">
+              <button className="btn btn-secondary btn-sm" onClick={() => save({ scope, regenerate: true })}>
+                <RefreshCw size={13} /> Reset link
+              </button>
+              <button className="btn btn-ghost btn-sm text-[#E44C4C]" onClick={off}>
+                Turn off
+              </button>
+            </div>
+          </>
+        ) : (
+          <button className="btn btn-primary" onClick={() => save({ scope: 'mine' })} data-testid="calendar-create">
+            <CalendarSync size={14} /> Create calendar link
+          </button>
+        )}
       </div>
     </>
   );
