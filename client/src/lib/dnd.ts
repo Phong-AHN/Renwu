@@ -1,9 +1,16 @@
 /*
  * Shared drag & drop helpers for the Board and List views (dnd-kit).
+ *
+ * How a drag works: the gap for the dragged card always opens right under the pointer. Inside a
+ * column the other cards slide out of the way with GPU transforms (no DOM re-ordering, so no layout
+ * work while dragging). Only when the card enters another column is it inserted into that column's
+ * list; the cards there and in the column it left glide to their new places (FLIP). Only cards that
+ * actually move get a transform, and card contents are memoized, so pointer moves stay cheap.
  */
 import type React from 'react';
-import { MeasuringStrategy, closestCorners, pointerWithin, type CollisionDetection, type DragMoveEvent, type DraggableSyntheticListeners } from '@dnd-kit/core';
-import type { SortingStrategy } from '@dnd-kit/sortable';
+import { closestCorners, pointerWithin, type CollisionDetection, type DraggableSyntheticListeners } from '@dnd-kit/core';
+import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from '@dnd-kit/sortable';
+import type { Transform } from '@dnd-kit/utilities';
 
 /**
  * Collision detection for cards inside containers (Board columns, List groups): the card under the
@@ -25,48 +32,29 @@ export function cardsFirst(isContainer: (id: string) => boolean, cardsIn: (conta
   };
 }
 
-/** Is the pointer in the lower half of `rect`? (Decides "before" or "after" a card.) */
-export function pointerBelow(e: { activatorEvent: Event | null; delta: { y: number } }, rect: { top: number; height: number }) {
-  const start = e.activatorEvent as PointerEvent | null;
-  return (start?.clientY ?? 0) + e.delta.y > rect.top + rect.height / 2;
+/**
+ * Where the dragged card goes when it enters another column: in place of the card under the pointer
+ * (that card moves down, so the gap opens right under the pointer), or at the end of an empty column.
+ */
+export function entryIndex(overId: string, activeId: string, items: string[], overIsContainer: boolean) {
+  const list = items.filter((x) => x !== activeId);
+  if (overIsContainer) return list.length;
+  const i = list.indexOf(overId);
+  return i < 0 ? list.length : i;
 }
 
 /**
- * Cards don't slide around on their own: the list is re-ordered from the pointer position
- * (see `dropSpot`), so what you see while dragging is exactly where the card lands.
+ * CSS for a sliding card — only for cards that actually move. Giving every card a transform (even
+ * `translate3d(0,0,0)`) puts each one on its own GPU layer, and re-layering hundreds of layers on
+ * every frame is what made dragging stutter.
  */
-export const staticStrategy: SortingStrategy = () => null;
-/** Re-measure drop targets continuously, since the lists change while dragging. */
-export const measureAlways = { droppable: { strategy: MeasuringStrategy.Always } };
+export const slideCss = (t: Transform | null) => (t && (t.x || t.y) ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)` : undefined);
 
-/**
- * Where the dragged card goes: before the card under the pointer when the pointer is on its upper
- * half, after it on the lower half, at the end of an empty container. null = no change.
- */
-export function dropSpot(
-  e: DragMoveEvent,
-  activeId: string,
-  opts: { isContainer: (id: string) => boolean; containerKey: (id: string) => string; containerOf: (id: string) => string | undefined; itemsOf: (key: string) => string[] },
-): { col: string; index: number } | null {
-  const over = e.over;
-  if (!over) return null;
-  const o = String(over.id);
-  if (o === activeId) return null;
-  const col = opts.isContainer(o) ? opts.containerKey(o) : opts.containerOf(o);
-  if (!col) return null;
-  const list = opts.itemsOf(col).filter((x) => x !== activeId);
-  if (opts.isContainer(o)) return { col, index: list.length };
-  const i = list.indexOf(o);
-  if (i < 0) return null;
-  return { col, index: i + (pointerBelow(e, over.rect) ? 1 : 0) };
-}
+/** Short, decelerating slide for cards making room. */
+export const smoothTransition = { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
 
-/** A list with `id` taken out of `from` and put into `to` at `index` (same list allowed). */
-export function placeInto(from: string[], to: string[], id: string, index: number, sameList: boolean) {
-  const target = (sameList ? from : to).filter((x) => x !== id);
-  target.splice(Math.max(0, Math.min(index, target.length)), 0, id);
-  return target;
-}
+/** Animate cards whose place changes while sorting (e.g. when the dragged card enters or leaves their column). */
+export const animateMoves: AnimateLayoutChanges = (args) => defaultAnimateLayoutChanges({ ...args, wasDragging: true });
 
 /**
  * Make a whole card/row the drag handle without hijacking what's inside it: presses in text fields,

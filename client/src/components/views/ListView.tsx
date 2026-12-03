@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -7,12 +7,12 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragMoveEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { cardsFirst, dropSpot, justDropped, markDrop, measureAlways, placeInto, staticStrategy, wholeCardListeners } from '../../lib/dnd';
-import { SortableContext, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
+import { animateMoves, cardsFirst, entryIndex, justDropped, markDrop, slideCss, smoothTransition, wholeCardListeners } from '../../lib/dnd';
+import { useIncremental } from '../../lib/useIncremental';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { toast } from 'sonner';
 import {
   AlignLeft,
@@ -89,7 +89,9 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   // While dragging: the row keeps its id; `col`/`index` say which group (and where) it sits in now.
-  const [drag, setDrag] = useState<{ id: string; taskId: string; origin: string; col: string; index: number } | null>(null);
+  // `col` = group the row is in now, `entry` = where it was put into that group's rows; inside a group
+  // the rows slide to open the gap under the pointer.
+  const [drag, setDrag] = useState<{ id: string; taskId: string; origin: string; col: string; entry: number } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const { roots, children } = useMemo(() => arrangeSubtasks(all, visible, config.subtasks), [all, visible, config.subtasks]);
@@ -117,26 +119,26 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
       return n;
     });
 
-  // Rows per group as shown: the dragged row sits where it will land (in another group it replaces
-  // that group's copy of the same task, if any).
+  // Rows per group. They only change when the dragged row enters another group (where it replaces
+  // that group's copy of the same task, if any); within a group, rows slide to make room.
+  const dragId = drag?.id;
+  const dragOrigin = drag?.origin;
+  const dragCol = drag?.col;
+  const dragEntry = drag?.entry;
   const shown = useMemo(() => {
     const out = new Map(groups.map((g) => [g.key, g.tasks.map((t) => ({ sid: `${g.key}::${t.id}`, task: t }))]));
-    if (drag) {
-      const home = out.get(drag.origin) ?? [];
-      const item = home.find((x) => x.sid === drag.id);
+    if (dragId && dragOrigin && dragCol && dragCol !== dragOrigin) {
+      const home = out.get(dragOrigin) ?? [];
+      const item = home.find((x) => x.sid === dragId);
       if (item) {
-        const same = drag.col === drag.origin;
-        const into = same ? home : (out.get(drag.col) ?? []).filter((x) => x.task.id !== drag.taskId);
-        const bySid = new Map([...home, ...into].map((x) => [x.sid, x]));
-        out.set(drag.origin, home.filter((x) => x.sid !== drag.id));
-        out.set(
-          drag.col,
-          placeInto(home.map((x) => x.sid), into.map((x) => x.sid), drag.id, drag.index, same).map((sid) => bySid.get(sid)!),
-        );
+        out.set(dragOrigin, home.filter((x) => x.sid !== dragId));
+        const target = (out.get(dragCol) ?? []).filter((x) => x.task.id !== item.task.id);
+        target.splice(Math.min(dragEntry ?? 0, target.length), 0, item);
+        out.set(dragCol, target);
       }
     }
     return out;
-  }, [groups, drag]);
+  }, [groups, dragId, dragOrigin, dragCol, dragEntry]);
   const findGroup = (id: string) => (id.startsWith('group:') ? id.slice(6) : [...shown.keys()].find((k) => shown.get(k)!.some((x) => x.sid === id)));
   const collision = useMemo(() => cardsFirst((id) => id.startsWith('group:'), (id) => (shown.get(id.slice(6)) ?? []).map((x) => x.sid)), [shown]);
 
@@ -144,27 +146,28 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
     const id = String(e.active.id);
     const [origin, taskId] = id.split('::');
     const index = groups.find((g) => g.key === origin)?.tasks.findIndex((t) => t.id === taskId) ?? 0;
-    setDrag({ id, taskId, origin, col: origin, index });
+    setDrag({ id, taskId, origin, col: origin, entry: index });
   };
-  // Follow the pointer continuously, so crossing the middle of a row flips "before" / "after".
-  const onDragMove = (e: DragMoveEvent) => {
-    if (!drag) return;
-    const spot = dropSpot(e, drag.id, {
-      isContainer: (id) => id.startsWith('group:'),
-      containerKey: (id) => id.slice(6),
-      containerOf: findGroup,
-      itemsOf: (k) => (shown.get(k) ?? []).map((x) => x.sid),
-    });
-    if (spot && (spot.col !== drag.col || spot.index !== drag.index)) setDrag({ ...drag, ...spot });
+  // Entering another group: the row is inserted where the pointer is.
+  const onDragOver = (e: DragOverEvent) => {
+    if (!drag || !e.over) return;
+    const o = String(e.over.id);
+    const col = findGroup(o);
+    if (!col || col === drag.col) return;
+    const rows = (shown.get(col) ?? []).map((x) => x.sid);
+    const entry = col === drag.origin ? (groups.find((g) => g.key === col)?.tasks.findIndex((t) => t.id === drag.taskId) ?? 0) : entryIndex(o, drag.id, rows, o.startsWith('group:'));
+    setDrag({ ...drag, col, entry });
   };
   const onDragEnd = async (e: DragEndEvent) => {
     const state = drag;
     markDrop();
     setDrag(null);
     if (!state || !e.over) return;
-    const ids = (shown.get(state.col) ?? []).map((x) => x.sid);
+    const listed = (shown.get(state.col) ?? []).map((x) => x.sid);
+    if (!listed.includes(state.id)) return;
+    const o = String(e.over.id);
+    const ids = o !== state.id && listed.includes(o) ? arrayMove(listed, listed.indexOf(state.id), listed.indexOf(o)) : listed;
     const pos = ids.indexOf(state.id);
-    if (pos < 0) return;
     const sameGroup = state.col === state.origin;
     if (sameGroup && groups.find((g) => g.key === state.origin)?.tasks.findIndex((t) => t.id === state.taskId) === pos) return; // dropped where it was
     if (sameGroup && config.sort) return; // a sorted list can't be reordered by hand
@@ -185,12 +188,11 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
         sensors={sensors}
         collisionDetection={collision}
         onDragStart={onDragStart}
-        onDragMove={onDragMove}
+        onDragOver={onDragOver}
         onDragEnd={onDragEnd}
-        measuring={measureAlways}
         onDragCancel={() => (markDrop(), setDrag(null))}
       >
-        <div className="h-full overflow-auto px-4 pb-24">
+        <div data-scroll className="h-full overflow-auto px-4 pb-24">
           <div style={{ minWidth }}>
             <div
               className="sticky top-0 z-10 grid h-9 items-center border-b border-line bg-app text-[11px] font-semibold tracking-wide text-fg-faint uppercase"
@@ -285,7 +287,10 @@ function GroupSection({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `group:${group.key}` });
   const [adding, setAdding] = useState(false);
-  const ids = items.map((x) => x.sid);
+  // Long groups render in slices of 50 as you scroll (keeps dragging smooth).
+  const { count, more, sentinel } = useIncremental(items.length);
+  const rows = more ? items.slice(0, count) : items;
+  const ids = rows.map((x) => x.sid);
   return (
     <div ref={setNodeRef} className={cn('mt-4 rounded-lg', isOver && 'bg-primary-soft/40')}>
       {showGroupHeader && (
@@ -315,8 +320,8 @@ function GroupSection({
       )}
       {!collapsed && (
         <div className="border-t border-line">
-          <SortableContext items={ids} strategy={staticStrategy}>
-            {items.map(({ sid, task: t }) => {
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            {rows.map(({ sid, task: t }) => {
               // Subtasks render recursively, so nested levels (sub-subtasks…) stay reachable.
               const renderRow = (task: Task, depth: number, seen: Set<string>): React.ReactNode => {
                 const kids = mode === 'separate' || seen.has(task.id) ? [] : (childrenMap.get(task.id) ?? []);
@@ -344,6 +349,7 @@ function GroupSection({
               return renderRow(t, 0, new Set());
             })}
           </SortableContext>
+          {more && <div ref={sentinel} className="h-9 border-b border-line pl-14 text-[12px] leading-9 text-fg-faint">Loading more…</div>}
           <InlineAdd group={group} loc={loc} open={adding} setOpen={setAdding} template={template} />
         </div>
       )}
@@ -351,19 +357,8 @@ function GroupSection({
   );
 }
 
-function TaskRow({
-  task,
-  sortId,
-  template,
-  columns,
-  depth,
-  sortable,
-  childCount,
-  open,
-  onToggleOpen,
-  selected,
-  onSelect,
-}: {
+type RowProps = {
+
   task: Task;
   sortId: string;
   template: string;
@@ -375,21 +370,22 @@ function TaskRow({
   onToggleOpen: () => void;
   selected: boolean;
   onSelect: () => void;
-}) {
+};
+
+function TaskRow(props: RowProps) {
+  const { task, sortId, template, sortable, selected } = props;
   const openTask = useUI((s) => s.openTask);
-  const openCreateTask = useUI((s) => s.openCreateTask);
   const [renaming, setRenaming] = useState(false);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: sortId,
     disabled: !sortable || renaming,
+    transition: smoothTransition,
+    animateLayoutChanges: animateMoves,
   });
-  const done = isDone(task.status.type);
-  const showTagsInline = !columns.includes('tags') && task.tags.length > 0;
-
   return (
     <div
       ref={setNodeRef}
-      style={{ gridTemplateColumns: template, transform: CSS.Transform.toString(transform), transition }}
+      style={{ gridTemplateColumns: template, transform: slideCss(transform), transition }}
       className={cn(
         'group grid h-9 cursor-pointer items-center border-b border-line text-[13px] transition-colors',
         selected ? 'bg-primary-soft/60' : 'hover:bg-hover',
@@ -400,6 +396,34 @@ function TaskRow({
       // The whole row is the drag handle (a click still opens the task: dragging starts after 5px).
       {...(sortable ? { ...attributes, ...wholeCardListeners(listeners), role: undefined, tabIndex: undefined } : {})}
     >
+      <RowCells {...props} renaming={renaming} setRenaming={setRenaming} />
+    </div>
+  );
+}
+
+/**
+ * The cells of a row. Memoized: while dragging, rows re-render on every pointer move but their
+ * content doesn't (the callbacks only close over the task id and stable setters).
+ */
+const RowCells = memo(
+  function RowCells({
+    task,
+    columns,
+    depth,
+    sortable,
+    childCount,
+    open,
+    onToggleOpen,
+    selected,
+    onSelect,
+    renaming,
+    setRenaming,
+  }: RowProps & { renaming: boolean; setRenaming: (v: boolean) => void }) {
+    const openCreateTask = useUI((s) => s.openCreateTask);
+    const done = isDone(task.status.type);
+    const showTagsInline = !columns.includes('tags') && task.tags.length > 0;
+    return (
+      <>
       <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: Math.min(depth, 6) * 24 }}>
         <span
           onClick={(e) => e.stopPropagation()}
@@ -506,9 +530,19 @@ function TaskRow({
       <div className="flex justify-center opacity-0 group-hover:opacity-100 has-[[data-open]]:opacity-100">
         <TaskRowMenu task={task} onRename={() => setRenaming(true)} />
       </div>
-    </div>
-  );
-}
+      </>
+    );
+  },
+  (a, b) =>
+    a.task === b.task &&
+    a.columns === b.columns &&
+    a.depth === b.depth &&
+    a.sortable === b.sortable &&
+    a.childCount === b.childCount &&
+    a.open === b.open &&
+    a.selected === b.selected &&
+    a.renaming === b.renaming,
+);
 
 export function TaskRowMenu({ task, onRename }: { task: Task; onRename?: () => void }) {
   const openTask = useUI((s) => s.openTask);

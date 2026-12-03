@@ -189,3 +189,13 @@ Quyết định đáng chú ý:
   trên ClickUp không bao giờ bị gỡ. Gỡ = xoá WorkspaceMember + SpaceMember + ChatChannelMember trong workspace đó;
   giữ nguyên task được giao, comment, time entry, lịch sử.
 
+
+## 13. Kéo thả mượt (2026-12-03)
+- Lỗi "kẹt ở cột đầu tiên": thẻ bị đổi id khi sang cột khác nên dnd-kit mất dấu → giữ id cố định suốt lần kéo.
+- Cả thẻ/dòng là vùng kéo (bắt đầu sau 6 px nên click vẫn mở task); bấm trong popover/ô nhập không kéo.
+- Chỗ trống luôn mở ngay dưới con trỏ: trong cột các thẻ trượt bằng transform + transition 180 ms; sang cột khác
+  thì chèn vào DOM và các thẻ lướt tới chỗ mới (FLIP).
+- Nguyên nhân giật đo bằng trace Chrome: mọi thẻ mang `translate3d(0,0,0)` + `will-change` → mỗi thẻ một lớp GPU,
+  bước Layerize ~88 ms/khung. Giờ chỉ thẻ đang di chuyển có transform; nội dung thẻ/dòng được memo; cột/nhóm dài
+  render 50 thẻ một lần, cuộn tới đâu nạp tới đó. Cùng một thao tác kéo (cột 120 thẻ, CPU chậm 4×): thời gian JS
+  34,7 s → 1,6 s; p95 khung hình ~750 ms → ~110 ms.
