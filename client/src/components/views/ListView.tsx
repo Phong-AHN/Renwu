@@ -3,14 +3,15 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCenter,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragMoveEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { cardsFirst, dropSpot, justDropped, markDrop, measureAlways, placeInto, staticStrategy, wholeCardListeners } from '../../lib/dnd';
+import { SortableContext, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { toast } from 'sonner';
 import {
@@ -87,7 +88,8 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
   const wd = useWorkspace()!;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // While dragging: the row keeps its id; `col`/`index` say which group (and where) it sits in now.
+  const [drag, setDrag] = useState<{ id: string; taskId: string; origin: string; col: string; index: number } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const { roots, children } = useMemo(() => arrangeSubtasks(all, visible, config.subtasks), [all, visible, config.subtasks]);
@@ -115,43 +117,79 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
       return n;
     });
 
-  const onDragStart = (e: DragStartEvent) => setActiveId(String(e.active.id).split('::')[1]);
-  const onDragEnd = async (e: DragEndEvent) => {
-    setActiveId(null);
-    const { active, over } = e;
-    if (!over) return;
-    const [fromKey, taskId] = String(active.id).split('::');
-    const overId = String(over.id);
-    const [toKey, overTaskId] = overId.startsWith('group:') ? [overId.slice(6), null] : overId.split('::');
-    const task = taskMap.get(taskId);
-    const from = groups.find((g) => g.key === fromKey);
-    const to = groups.find((g) => g.key === toKey);
-    if (!task || !to) return;
-    let order: number | undefined;
-    if (!config.sort) {
-      const ids = to.tasks.map((t) => t.id);
-      let next: string[];
-      if (fromKey === toKey) {
-        const oldI = ids.indexOf(taskId);
-        const newI = overTaskId ? ids.indexOf(overTaskId) : ids.length - 1;
-        if (oldI === newI) return;
-        next = arrayMove(ids, oldI, newI);
-      } else {
-        next = ids.filter((x) => x !== taskId);
-        const at = overTaskId ? next.indexOf(overTaskId) : next.length;
-        next.splice(at < 0 ? next.length : at, 0, taskId);
+  // Rows per group as shown: the dragged row sits where it will land (in another group it replaces
+  // that group's copy of the same task, if any).
+  const shown = useMemo(() => {
+    const out = new Map(groups.map((g) => [g.key, g.tasks.map((t) => ({ sid: `${g.key}::${t.id}`, task: t }))]));
+    if (drag) {
+      const home = out.get(drag.origin) ?? [];
+      const item = home.find((x) => x.sid === drag.id);
+      if (item) {
+        const same = drag.col === drag.origin;
+        const into = same ? home : (out.get(drag.col) ?? []).filter((x) => x.task.id !== drag.taskId);
+        const bySid = new Map([...home, ...into].map((x) => [x.sid, x]));
+        out.set(drag.origin, home.filter((x) => x.sid !== drag.id));
+        out.set(
+          drag.col,
+          placeInto(home.map((x) => x.sid), into.map((x) => x.sid), drag.id, drag.index, same).map((sid) => bySid.get(sid)!),
+        );
       }
-      const pos = next.indexOf(taskId);
-      order = orderBetween(taskMap.get(next[pos - 1])?.order, taskMap.get(next[pos + 1])?.order);
-    } else if (fromKey === toKey) return;
+    }
+    return out;
+  }, [groups, drag]);
+  const findGroup = (id: string) => (id.startsWith('group:') ? id.slice(6) : [...shown.keys()].find((k) => shown.get(k)!.some((x) => x.sid === id)));
+  const collision = useMemo(() => cardsFirst((id) => id.startsWith('group:'), (id) => (shown.get(id.slice(6)) ?? []).map((x) => x.sid)), [shown]);
+
+  const onDragStart = (e: DragStartEvent) => {
+    const id = String(e.active.id);
+    const [origin, taskId] = id.split('::');
+    const index = groups.find((g) => g.key === origin)?.tasks.findIndex((t) => t.id === taskId) ?? 0;
+    setDrag({ id, taskId, origin, col: origin, index });
+  };
+  // Follow the pointer continuously, so crossing the middle of a row flips "before" / "after".
+  const onDragMove = (e: DragMoveEvent) => {
+    if (!drag) return;
+    const spot = dropSpot(e, drag.id, {
+      isContainer: (id) => id.startsWith('group:'),
+      containerKey: (id) => id.slice(6),
+      containerOf: findGroup,
+      itemsOf: (k) => (shown.get(k) ?? []).map((x) => x.sid),
+    });
+    if (spot && (spot.col !== drag.col || spot.index !== drag.index)) setDrag({ ...drag, ...spot });
+  };
+  const onDragEnd = async (e: DragEndEvent) => {
+    const state = drag;
+    markDrop();
+    setDrag(null);
+    if (!state || !e.over) return;
+    const ids = (shown.get(state.col) ?? []).map((x) => x.sid);
+    const pos = ids.indexOf(state.id);
+    if (pos < 0) return;
+    const sameGroup = state.col === state.origin;
+    if (sameGroup && groups.find((g) => g.key === state.origin)?.tasks.findIndex((t) => t.id === state.taskId) === pos) return; // dropped where it was
+    if (sameGroup && config.sort) return; // a sorted list can't be reordered by hand
+    const task = taskMap.get(state.taskId);
+    const from = groups.find((g) => g.key === state.origin);
+    const to = groups.find((g) => g.key === state.col);
+    if (!task || !to) return;
+    const neighbour = (i: number) => taskMap.get((ids[i] ?? '').split('::')[1] ?? '')?.order;
+    const order = config.sort ? undefined : orderBetween(neighbour(pos - 1), neighbour(pos + 1));
     await applyGroupDrop(task, from, to, order, wd.statusesForList);
   };
 
-  const activeTask = activeId ? taskMap.get(activeId) : null;
+  const activeTask = drag ? taskMap.get(drag.taskId) : null;
 
   return (
     <div className="relative h-full min-h-0">
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collision}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        measuring={measureAlways}
+        onDragCancel={() => (markDrop(), setDrag(null))}
+      >
         <div className="h-full overflow-auto px-4 pb-24">
           <div style={{ minWidth }}>
             <div
@@ -170,6 +208,7 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
               <GroupSection
                 key={g.key}
                 group={g}
+                items={shown.get(g.key) ?? []}
                 loc={loc}
                 collapsed={isCollapsed(g)}
                 onToggle={() => toggleGroup(g)}
@@ -199,7 +238,7 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
         </div>
         <DragOverlay dropAnimation={null}>
           {activeTask && (
-            <div className="flex h-9 items-center gap-2 rounded-md border border-primary/40 bg-surface px-3 text-[13px] shadow-pop">
+            <div className="flex h-9 cursor-grabbing items-center gap-2 rounded-md border border-primary/40 bg-surface px-3 text-[13px] shadow-pop">
               <StatusPill name={activeTask.status.name} color={activeTask.status.color} className="h-5 px-1.5 text-[9px]" />
               {activeTask.name}
             </div>
@@ -213,6 +252,7 @@ export function ListView({ loc, all, visible, config, setConfig, ctx }: Props) {
 
 function GroupSection({
   group,
+  items,
   loc,
   collapsed,
   onToggle,
@@ -228,6 +268,7 @@ function GroupSection({
   showGroupHeader,
 }: {
   group: Group;
+  items: { sid: string; task: Task }[];
   loc: Location;
   collapsed: boolean;
   onToggle: () => void;
@@ -244,7 +285,7 @@ function GroupSection({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `group:${group.key}` });
   const [adding, setAdding] = useState(false);
-  const ids = group.tasks.map((t) => `${group.key}::${t.id}`);
+  const ids = items.map((x) => x.sid);
   return (
     <div ref={setNodeRef} className={cn('mt-4 rounded-lg', isOver && 'bg-primary-soft/40')}>
       {showGroupHeader && (
@@ -263,7 +304,7 @@ function GroupSection({
               {group.label}
             </span>
           )}
-          <span className="text-xs font-medium text-fg-faint">{group.tasks.length}</span>
+          <span className="text-xs font-medium text-fg-faint">{items.length}</span>
           <button
             onClick={() => setAdding(true)}
             className="flex h-6 items-center gap-1 rounded px-1.5 text-xs text-fg-faint opacity-0 group-hover/h:opacity-100 hover:bg-hover hover:text-fg"
@@ -274,18 +315,18 @@ function GroupSection({
       )}
       {!collapsed && (
         <div className="border-t border-line">
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            {group.tasks.map((t) => {
+          <SortableContext items={ids} strategy={staticStrategy}>
+            {items.map(({ sid, task: t }) => {
               // Subtasks render recursively, so nested levels (sub-subtasks…) stay reachable.
               const renderRow = (task: Task, depth: number, seen: Set<string>): React.ReactNode => {
                 const kids = mode === 'separate' || seen.has(task.id) ? [] : (childrenMap.get(task.id) ?? []);
                 const open = mode === 'expanded' ? !openRows.has(task.id) : openRows.has(task.id);
                 const next = new Set(seen).add(task.id);
                 return (
-                  <div key={task.id}>
+                  <div key={depth === 0 ? sid : task.id}>
                     <TaskRow
                       task={task}
-                      groupKey={group.key}
+                      sortId={depth === 0 ? sid : `${group.key}::${task.id}`}
                       template={template}
                       columns={columns}
                       depth={depth}
@@ -312,7 +353,7 @@ function GroupSection({
 
 function TaskRow({
   task,
-  groupKey,
+  sortId,
   template,
   columns,
   depth,
@@ -324,7 +365,7 @@ function TaskRow({
   onSelect,
 }: {
   task: Task;
-  groupKey: string;
+  sortId: string;
   template: string;
   columns: string[];
   depth: number;
@@ -339,8 +380,8 @@ function TaskRow({
   const openCreateTask = useUI((s) => s.openCreateTask);
   const [renaming, setRenaming] = useState(false);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: `${groupKey}::${task.id}`,
-    disabled: !sortable,
+    id: sortId,
+    disabled: !sortable || renaming,
   });
   const done = isDone(task.status.type);
   const showTagsInline = !columns.includes('tags') && task.tags.length > 0;
@@ -354,12 +395,13 @@ function TaskRow({
         selected ? 'bg-primary-soft/60' : 'hover:bg-hover',
         isDragging && 'opacity-40',
       )}
-      onClick={() => !renaming && openTask(task.id)}
+      onClick={() => !renaming && !justDropped() && openTask(task.id)}
+      data-row={task.name}
+      // The whole row is the drag handle (a click still opens the task: dragging starts after 5px).
+      {...(sortable ? { ...attributes, ...wholeCardListeners(listeners), role: undefined, tabIndex: undefined } : {})}
     >
       <div className="flex min-w-0 items-center gap-1 pr-2" style={{ paddingLeft: Math.min(depth, 6) * 24 }}>
         <span
-          {...attributes}
-          {...listeners}
           onClick={(e) => e.stopPropagation()}
           className={cn('flex h-6 w-4 shrink-0 items-center justify-center text-fg-faint opacity-0', sortable && 'cursor-grab group-hover:opacity-100')}
         >

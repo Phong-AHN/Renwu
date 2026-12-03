@@ -3,15 +3,15 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  closestCorners,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragOverEvent,
+  type DragMoveEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, useSortable } from '@dnd-kit/sortable';
+import { cardsFirst, dropSpot, justDropped, markDrop, measureAlways, placeInto, staticStrategy, wholeCardListeners } from '../../lib/dnd';
 import { CSS } from '@dnd-kit/utilities';
 import { CheckSquare, ChevronsLeftRight, CircleDot, GitBranch, MessageSquare, MoreHorizontal, Paperclip, Plus, Timer } from 'lucide-react';
 import { toast } from 'sonner';
@@ -71,74 +71,74 @@ export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) 
     [cards, config.sort, config.groupBy, ctx],
   );
   const taskMap = useMemo(() => new Map(all.map((t) => [t.id, t])), [all]);
-  const [drag, setDrag] = useState<{ cols: Record<string, string[]>; active: string; origin: string } | null>(null);
+  // While dragging: the card keeps its id; `col`/`index` say where it currently sits.
+  const [drag, setDrag] = useState<{ id: string; origin: string; col: string; index: number } | null>(null);
   const [editStatuses, setEditStatuses] = useState(false);
   const byStatus = config.groupBy === 'status' || config.groupBy === 'none';
   const owner = byStatus ? statusOwner(wd, loc) : null;
   const collapsed = new Set(config.collapsedGroups ?? []);
 
   const baseCols = useMemo(() => Object.fromEntries(groups.map((g) => [g.key, g.tasks.map((t) => sid(g.key, t.id))])), [groups]);
-  const cols = drag?.cols ?? baseCols;
+  // Columns as shown: the dragged card sits where it will land (in another column it replaces that
+  // column's copy of the same task, if any — e.g. a task with two assignees).
+  const cols = useMemo(() => {
+    if (!drag) return baseCols;
+    const same = drag.col === drag.origin;
+    const next = { ...baseCols, [drag.origin]: baseCols[drag.origin].filter((x) => x !== drag.id) };
+    const into = same ? baseCols[drag.origin] : (baseCols[drag.col] ?? []).filter((x) => taskOf(x) !== taskOf(drag.id));
+    next[drag.col] = placeInto(baseCols[drag.origin], into, drag.id, drag.index, same);
+    return next;
+  }, [baseCols, drag]);
   const findCol = (id: string) => (id.startsWith('col:') ? id.slice(4) : Object.keys(cols).find((k) => cols[k].includes(id)));
+  const collision = useMemo(() => cardsFirst((id) => id.startsWith('col:'), (id) => cols[id.slice(4)] ?? []), [cols]);
 
   const onDragStart = (e: DragStartEvent) => {
     const id = String(e.active.id);
-    setDrag({ cols: baseCols, active: id, origin: id.split('::')[0] });
+    const origin = id.split('::')[0];
+    setDrag({ id, origin, col: origin, index: baseCols[origin].indexOf(id) });
   };
 
-  const onDragOver = ({ active, over }: DragOverEvent) => {
-    if (!over || !drag) return;
-    const a = String(active.id);
-    const o = String(over.id);
-    const from = findCol(a);
-    const to = findCol(o);
-    if (!from || !to || from === to) return;
-    setDrag((d) => {
-      if (!d) return d;
-      const next = { ...d.cols };
-      next[from] = next[from].filter((x) => x !== a);
-      const target = next[to].filter((x) => taskOf(x) !== taskOf(a));
-      const idx = o.startsWith('col:') ? target.length : Math.max(0, target.indexOf(o));
-      const moved = sid(to, taskOf(a));
-      target.splice(idx, 0, moved);
-      next[to] = target;
-      return { ...d, cols: next, active: moved };
-    });
+  // Follow the pointer continuously (not only when the card under it changes), so crossing the
+  // middle of a card flips between "before" and "after".
+  const onDragMove = (e: DragMoveEvent) => {
+    if (!drag) return;
+    const spot = dropSpot(e, drag.id, { isContainer: (id) => id.startsWith('col:'), containerKey: (id) => id.slice(4), containerOf: findCol, itemsOf: (k) => cols[k] ?? [] });
+    if (spot && (spot.col !== drag.col || spot.index !== drag.index)) setDrag({ ...drag, ...spot });
   };
 
-  const onDragEnd = async ({ over }: DragEndEvent) => {
+  const onDragEnd = async (e: DragEndEvent) => {
     const state = drag;
+    markDrop();
     setDrag(null);
-    if (!state || !over) return;
-    const activeId = state.active;
-    const col = findCol(activeId);
-    if (!col) return;
-    const ids = [...state.cols[col]];
-    const o = String(over.id);
-    if (!o.startsWith('col:') && o !== activeId && ids.includes(o)) {
-      // Reorder within the final column.
-      const from = ids.indexOf(activeId);
-      const to = ids.indexOf(o);
-      ids.splice(from, 1);
-      ids.splice(to, 0, activeId);
-    }
-    const task = taskMap.get(taskOf(activeId));
+    if (!state || !e.over) return;
+    const col = state.col;
+    const ids = cols[col] ?? [];
+    const pos = ids.indexOf(state.id);
+    if (pos < 0) return;
+    if (col === state.origin && baseCols[col].indexOf(state.id) === pos) return; // dropped where it was
+    const task = taskMap.get(taskOf(state.id));
     const toGroup = groups.find((g) => g.key === col);
     const fromGroup = groups.find((g) => g.key === state.origin);
     if (!task || !toGroup) return;
-    const pos = ids.indexOf(activeId);
+    if (config.sort && col === state.origin) return; // a sorted column can't be reordered by hand
     const prev = taskMap.get(taskOf(ids[pos - 1] ?? ''))?.order;
     const next = taskMap.get(taskOf(ids[pos + 1] ?? ''))?.order;
-    const sameSpot = state.origin === col && baseCols[col].indexOf(activeId) === pos;
-    if (sameSpot) return;
     const order = config.sort ? undefined : orderBetween(prev, next);
     await applyGroupDrop(task, fromGroup, toGroup, order, wd.statusesForList);
   };
 
-  const activeTask = drag ? taskMap.get(taskOf(drag.active)) : null;
+  const activeTask = drag ? taskMap.get(taskOf(drag.id)) : null;
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setDrag(null)}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collision}
+      onDragStart={onDragStart}
+      onDragMove={onDragMove}
+      onDragEnd={onDragEnd}
+      measuring={measureAlways}
+      onDragCancel={() => (markDrop(), setDrag(null))}
+    >
       <div className="flex h-full gap-3 overflow-x-auto overflow-y-hidden p-4">
         {groups.map((g) =>
           collapsed.has(g.key) ? (
@@ -170,7 +170,7 @@ export function BoardView({ loc, all, visible, config, setConfig, ctx }: Props) 
       {editStatuses && owner && <StatusEditorModal target={{ type: owner.type, id: owner.id }} onClose={() => setEditStatuses(false)} />}
       <DragOverlay dropAnimation={{ duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }}>
         {activeTask && (
-          <div className="w-[264px] rotate-2">
+          <div className="w-[264px] rotate-2 cursor-grabbing">
             <CardBody task={activeTask} showLocation={false} dragging />
           </div>
         )}
@@ -242,7 +242,7 @@ function Column({
       </div>
       <div ref={setNodeRef} className="min-h-[60px] flex-1 space-y-2 overflow-y-auto px-2 pb-2">
         {adding && <AddCard group={group} loc={loc} onDone={() => setAdding(false)} />}
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <SortableContext items={ids} strategy={staticStrategy}>
           {ids.map((id) => {
             const t = taskMap.get(taskOf(id));
             return t ? <SortableCard key={id} id={id} task={t} showLocation={showLocation} /> : null;
@@ -260,8 +260,15 @@ function Column({
 
 function SortableCard({ id, task, showLocation }: { id: string; task: Task; showLocation: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  // The whole card is the handle (clicks still open it: a drag only starts after moving 6px).
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners} className={cn(isDragging && 'opacity-30')}>
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      {...attributes}
+      {...wholeCardListeners(listeners)}
+      className={cn('touch-manipulation', isDragging && 'opacity-30')}
+    >
       <CardBody task={task} showLocation={showLocation} />
     </div>
   );
@@ -273,7 +280,8 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
   const done = isDone(task.status.type);
   return (
     <div
-      onClick={() => openTask(task.id)}
+      onClick={() => !justDropped() && openTask(task.id)}
+      data-card={task.name}
       className={cn(
         'group relative cursor-pointer rounded-lg border border-line bg-surface p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-shadow hover:border-line-strong hover:shadow-md',
         dragging && 'shadow-pop',
@@ -288,7 +296,7 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
         </div>
       )}
       <div className="flex items-start gap-1.5">
-        <span className="mt-0.5" onPointerDown={(e) => e.stopPropagation()}>
+        <span className="mt-0.5">
           <StatusControl task={task} variant="dot" />
         </span>
         <span className={cn('line-clamp-3 flex-1 text-[13px] leading-snug font-medium', done && 'text-fg-muted line-through')}>
@@ -305,7 +313,7 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
           )}
         </span>
       </div>
-      <div className="mt-2.5 flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="mt-2.5 flex items-center gap-1">
         <AssigneeControl task={task} size="xs" max={3} />
         <DateControl task={task} compact className="text-[12px]" />
         <PriorityControl task={task} />
@@ -342,7 +350,7 @@ function CardBody({ task, showLocation, dragging }: { task: Task; showLocation: 
       <span className="absolute top-1.5 right-1.5 hidden rounded bg-surface font-mono text-[10px] text-fg-faint group-hover:block">
         {customId(wd?.ws.prefix, task.seq)}
       </span>
-      <div className="absolute right-1.5 bottom-1.5 hidden group-hover:block has-[[data-open]]:block" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="absolute right-1.5 bottom-1.5 hidden group-hover:block has-[[data-open]]:block">
         <TaskRowMenu task={task} />
       </div>
     </div>
