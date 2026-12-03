@@ -20,14 +20,38 @@ function toggleReaction(raw: string, emoji: string, userId: string) {
 
 /* ----------------------------- Comments ----------------------------- */
 
+/** Assigned comments: the assignee must be a member of the workspace. */
+async function checkAssignee(workspaceId: string, userId: string | null | undefined) {
+  if (!userId) return;
+  const m = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId } } });
+  if (!m) throw badRequest('That person is not a member of this workspace');
+}
+
+async function notifyAssignedComment(workspaceId: string, actorId: string, c: { id: string; body: string; taskId: string | null; docId: string | null; assigneeId: string | null }) {
+  if (!c.assigneeId) return;
+  const where = c.docId ? ` in “${(await prisma.doc.findUnique({ where: { id: c.docId }, select: { title: true } }))?.title || 'Untitled'}”` : '';
+  await notifyUsers({
+    workspaceId,
+    actorId,
+    taskId: c.taskId ?? undefined,
+    type: 'comment_assigned',
+    text: `assigned you a comment${where}: "${htmlToText(c.body, 100)}"`,
+    userIds: [c.assigneeId],
+  });
+}
+
+const commentInclude = { user: { select: userSelect }, assignee: { select: userSelect } } as const;
+
 router.post('/tasks/:id/comments', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'task', req.params.id);
-  const body = z.object({ body: z.string().min(1), parentId: z.string().nullable().optional() }).parse(req.body);
+  const body = z.object({ body: z.string().min(1), parentId: z.string().nullable().optional(), assigneeId: z.string().nullable().optional() }).parse(req.body);
   if (!htmlToText(body.body) && !body.body.includes('<img')) throw badRequest('Comment cannot be empty');
+  await checkAssignee(workspaceId, body.assigneeId);
   const comment = await prisma.comment.create({
-    data: { taskId: req.params.id, userId: req.userId, body: body.body, parentId: body.parentId ?? null },
-    include: { user: { select: userSelect } },
+    data: { taskId: req.params.id, userId: req.userId, body: body.body, parentId: body.parentId ?? null, assigneeId: body.assigneeId ?? null },
+    include: commentInclude,
   });
+  await notifyAssignedComment(workspaceId, req.userId, comment);
   const audience = await taskAudience(req.params.id);
   const mentioned = mentionIds(body.body);
   await addWatchers(req.params.id, [req.userId]);
@@ -46,7 +70,7 @@ router.post('/tasks/:id/comments', async (req, res) => {
     taskId: req.params.id,
     type: 'comment',
     text: `commented: "${preview}"`,
-    userIds: audience.filter((u) => !mentioned.includes(u)),
+    userIds: audience.filter((u) => !mentioned.includes(u) && u !== comment.assigneeId),
   });
   await emitTaskEvent({ type: 'comment_added', taskId: req.params.id, workspaceId, actorId: req.userId, data: { commentId: comment.id } });
   broadcastTask(workspaceId, [req.params.id], req.socketId);
@@ -55,12 +79,59 @@ router.post('/tasks/:id/comments', async (req, res) => {
 
 router.patch('/comments/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'comment', req.params.id);
-  const body = z.object({ body: z.string().min(1).optional(), resolved: z.boolean().optional() }).parse(req.body);
+  const body = z
+    .object({ body: z.string().min(1).optional(), resolved: z.boolean().optional(), assigneeId: z.string().nullable().optional() })
+    .parse(req.body);
   const existing = await prisma.comment.findUniqueOrThrow({ where: { id: req.params.id } });
   if (body.body !== undefined && existing.userId !== req.userId) throw forbidden('You can only edit your own comments');
-  const c = await prisma.comment.update({ where: { id: req.params.id }, data: body });
+  await checkAssignee(workspaceId, body.assigneeId);
+  const data: Record<string, unknown> = {};
+  if (body.body !== undefined) data.body = body.body;
+  if (body.assigneeId !== undefined) {
+    data.assigneeId = body.assigneeId;
+    // Re-assigning opens the action item again.
+    if (body.assigneeId && body.assigneeId !== existing.assigneeId) Object.assign(data, { resolved: false, resolvedAt: null, resolvedById: null });
+  }
+  if (body.resolved !== undefined) Object.assign(data, { resolved: body.resolved, resolvedAt: body.resolved ? new Date() : null, resolvedById: body.resolved ? req.userId : null });
+  const c = await prisma.comment.update({ where: { id: req.params.id }, data, include: commentInclude });
+  if (body.assigneeId && body.assigneeId !== existing.assigneeId) await notifyAssignedComment(workspaceId, req.userId, c);
+  if (body.resolved && !existing.resolved && existing.assigneeId && existing.userId !== req.userId) {
+    await notifyUsers({
+      workspaceId,
+      actorId: req.userId,
+      taskId: c.taskId ?? undefined,
+      type: 'comment_resolved',
+      text: `resolved your comment: "${htmlToText(c.body, 100)}"`,
+      userIds: [existing.userId],
+    });
+  }
   if (c.taskId) broadcastTask(workspaceId, [c.taskId], req.socketId);
-  res.json(c);
+  if (c.docId) invalidate(workspaceId, [['doc-comments', c.docId]], req.socketId);
+  invalidate(workspaceId, [['assigned-comments', workspaceId]]);
+  res.json({ ...c, reactions: parseJSON(c.reactions, {}) });
+});
+
+/** My open assigned comments (Home → Assigned comments). */
+router.get('/comments/assigned', async (req, res) => {
+  const workspaceId = String(req.query.workspaceId || '');
+  const me = await requireMember(req.userId, workspaceId);
+  const visible = await visibleSpaceIds(req.userId, workspaceId, me.role);
+  const spaceFilter = visible ? { list: { spaceId: { in: visible } } } : {};
+  const rows = await prisma.comment.findMany({
+    where: {
+      assigneeId: req.userId,
+      resolved: false,
+      OR: [{ task: { workspaceId, archived: false, ...spaceFilter } }, { doc: { workspaceId, archived: false } }],
+    },
+    include: {
+      user: { select: userSelect },
+      task: { select: { id: true, name: true, seq: true, status: { select: { name: true, color: true, type: true } }, list: { select: { name: true } } } },
+      doc: { select: { id: true, title: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+  });
+  res.json(rows.map(({ reactions: _r, ...c }) => c));
 });
 
 router.delete('/comments/:id', async (req, res) => {

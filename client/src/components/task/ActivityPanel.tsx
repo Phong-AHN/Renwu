@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
-import { Check, CheckCircle2, CornerDownRight, MessageSquare, MoreHorizontal, Pencil, Send, SmilePlus, Trash2 } from 'lucide-react';
+import { Check, CheckCircle2, CornerDownRight, MessageSquare, MoreHorizontal, Pencil, Send, SmilePlus, Trash2, UserCheck, UserX } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import type { Activity, Comment, TaskDetail } from '../../lib/types';
 import { cn, dueLabel, formatMinutes, fullDate, priorityMeta, timeAgo } from '../../lib/utils';
 import { Avatar } from '../ui/Avatar';
 import { MenuItem, Popover, Tooltip } from '../ui/Popover';
+import { AssigneeMenu } from './pickers';
 import { StatusPill } from '../ui/misc';
 import { RichEditor, RichView } from '../editor/RichEditor';
 import { confirmDialog } from '../ui/Modal';
@@ -167,9 +168,30 @@ function CommentCard({ comment, replies, taskId }: { comment: Comment; replies: 
     }
   };
   const react = (emoji: string) => api.post(`/comments/${comment.id}/reactions`, { emoji }).then(() => refresh(taskId));
+  const wd = useWorkspace();
+  const setComment = (patch: { assigneeId?: string | null; resolved?: boolean }) =>
+    api
+      .patch(`/comments/${comment.id}`, patch)
+      .then(() => (refresh(taskId), queryClient.invalidateQueries({ queryKey: ['assigned-comments'] })))
+      .catch((e) => toast.error(errorMessage(e)));
 
   return (
-    <div className={cn('group rounded-xl border bg-surface p-3 shadow-sm', comment.resolved ? 'border-[#00B884]/40' : 'border-line')}>
+    <div className={cn('group rounded-xl border bg-surface p-3 shadow-sm', comment.resolved ? 'border-[#00B884]/40' : comment.assignee ? 'border-primary/40' : 'border-line')} data-comment={comment.id}>
+      {comment.assignee && (
+        <div className={cn('-mx-3 -mt-3 mb-2.5 flex items-center gap-2 rounded-t-xl border-b px-3 py-1.5 text-[12px]', comment.resolved ? 'border-[#00B884]/30 bg-[#00B884]/8' : 'border-primary/20 bg-primary-soft/60')}>
+          <UserCheck size={13} className={comment.resolved ? 'text-[#00B884]' : 'text-primary'} />
+          <span className="flex-1">
+            Assigned to <b>{comment.assignee.id === me.id ? 'you' : comment.assignee.name}</b>
+          </span>
+          <button
+            className={cn('flex items-center gap-1 rounded-md px-2 py-0.5 font-medium', comment.resolved ? 'text-[#00B884] hover:bg-[#00B884]/10' : 'bg-primary text-white hover:bg-primary-hover')}
+            onClick={() => setComment({ resolved: !comment.resolved })}
+            data-testid="resolve-comment"
+          >
+            <Check size={12} /> {comment.resolved ? 'Resolved' : 'Resolve'}
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <Avatar user={comment.user} size="sm" />
         <span className="text-[13px] font-semibold">{comment.user.name}</span>
@@ -206,6 +228,27 @@ function CommentCard({ comment, replies, taskId }: { comment: Comment; replies: 
                 <MenuItem icon={<CornerDownRight size={14} />} onClick={() => (close(), setReplying(true))}>
                   Reply
                 </MenuItem>
+                <Popover
+                  placement="left-start"
+                  render={({ close: closeInner }) => (
+                    <AssigneeMenu
+                      single
+                      title="Assign comment to"
+                      members={(wd?.members ?? []).filter((m) => m.role !== 'guest' || m.id === comment.assigneeId)}
+                      value={comment.assigneeId ? [comment.assigneeId] : []}
+                      onChange={(ids) => (closeInner(), close(), setComment({ assigneeId: ids[0] ?? null }))}
+                    />
+                  )}
+                >
+                  <button className="menu-item w-full">
+                    <UserCheck size={14} /> {comment.assigneeId ? 'Reassign…' : 'Assign to…'}
+                  </button>
+                </Popover>
+                {comment.assigneeId && (
+                  <MenuItem icon={<UserX size={14} />} onClick={() => (close(), setComment({ assigneeId: null }))}>
+                    Unassign
+                  </MenuItem>
+                )}
                 <MenuItem
                   icon={<Check size={14} />}
                   onClick={() => (close(), api.patch(`/comments/${comment.id}`, { resolved: !comment.resolved }).then(() => refresh(taskId)))}
@@ -294,6 +337,9 @@ export function ActivityPanel({ task }: { task: TaskDetail }) {
   const [filter, setFilter] = useState<'all' | 'comments'>('all');
   const [html, setHtml] = useState('');
   const [sending, setSending] = useState(false);
+  const [assignTo, setAssignTo] = useState<string | null>(null);
+  const wd = useWorkspace();
+  const assignee = assignTo ? wd?.memberMap.get(assignTo) : undefined;
   const editorRef = useRef<Editor | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -314,9 +360,11 @@ export function ActivityPanel({ task }: { task: TaskDetail }) {
     if (!editorRef.current || editorRef.current.isEmpty) return;
     setSending(true);
     try {
-      await api.post(`/tasks/${task.id}/comments`, { body });
+      await api.post(`/tasks/${task.id}/comments`, { body, assigneeId: assignTo ?? undefined });
       editorRef.current?.commands.clearContent();
       setHtml('');
+      setAssignTo(null);
+      if (assignTo) queryClient.invalidateQueries({ queryKey: ['assigned-comments'] });
       refresh(task.id);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -373,8 +421,24 @@ export function ActivityPanel({ task }: { task: TaskDetail }) {
               editorRef={(e) => (editorRef.current = e)}
             />
           </div>
-          <div className="mt-2 flex items-center justify-between">
-            <span className="text-[11px] text-fg-faint">Ctrl + Enter to send</span>
+          <div className="mt-2 flex items-center gap-2">
+            <span className="flex-1 text-[11px] text-fg-faint">Ctrl + Enter to send</span>
+            <Popover
+              placement="top-end"
+              render={({ close }) => (
+                <AssigneeMenu
+                  single
+                  title="Assign this comment to"
+                  members={(wd?.members ?? []).filter((m) => m.role !== 'guest')}
+                  value={assignTo ? [assignTo] : []}
+                  onChange={(ids) => (close(), setAssignTo(ids[0] ?? null))}
+                />
+              )}
+            >
+              <button className={cn('btn btn-sm', assignee ? 'btn-secondary text-primary' : 'btn-ghost text-fg-muted')} title="Assign this comment as an action item" data-testid="assign-comment">
+                <UserCheck size={13} /> {assignee ? assignee.name.split(' ')[0] : 'Assign'}
+              </button>
+            </Popover>
             <button className="btn btn-primary btn-sm" disabled={sending || !html || html === '<p></p>'} onClick={() => send()}>
               <Send size={13} /> Comment
             </button>

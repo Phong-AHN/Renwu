@@ -3,29 +3,15 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { addDays, differenceInCalendarDays, eachDayOfInterval, endOfWeek, format, isToday, startOfDay, startOfWeek } from 'date-fns';
-import {
-  AlertCircle,
-  CalendarClock,
-  CheckCircle2,
-  ChevronDown,
-  Clock,
-  Flame,
-  History,
-  Inbox,
-  LayoutDashboard,
-  ListChecks,
-  Plus,
-  Send,
-  Target,
-  FileText,
-  Folder,
-} from 'lucide-react';
-import { api } from '../lib/api';
+import { AlertCircle, CalendarClock, CheckCircle2, ChevronDown, Clock, Flame, History, Inbox, LayoutDashboard, ListChecks, Plus, Send, Target, FileText, Folder, UserCheck, Check } from 'lucide-react';
+import { toast } from 'sonner';
+import { api, errorMessage, queryClient } from '../lib/api';
 import { taskActions, useMe, useTasks, useWorkspace } from '../lib/hooks';
-import type { Task, TimeEntry } from '../lib/types';
+import type { AssignedComment, Task, TimeEntry } from '../lib/types';
 import { cn, dueLabel, dueTone, formatDuration, greeting, isDone, timeAgo } from '../lib/utils';
 import { useUI } from '../store/ui';
-import { AvatarGroup } from '../components/ui/Avatar';
+import { Avatar, AvatarGroup } from '../components/ui/Avatar';
+import { Tooltip } from '../components/ui/Popover';
 import { PriorityFlag, SpaceIcon, StatusDot, PageLoader } from '../components/ui/misc';
 import { useNotifications } from '../components/layout/Topbar';
 
@@ -228,6 +214,8 @@ export default function HomePage() {
             )}
           </Card>
 
+          <AssignedCommentsCard />
+
           <Card className="h-[380px]" title="Priorities" icon={<Flame size={16} />} right={<span className="text-xs text-fg-faint">Urgent & high</span>}>
             {buckets.priorities.length ? buckets.priorities.map((t) => <TaskLine key={t.id} task={t} />) : <Empty text="No urgent or high priority tasks" />}
           </Card>
@@ -318,3 +306,47 @@ function RecentIcon({ type, color }: { type: string; color?: string | null }) {
   if (type === 'space') return <span className="h-3 w-3 rounded" style={{ background: color ?? '#7B68EE' }} />;
   return <FileText size={14} className="text-fg-muted" />;
 }
+
+/** Comments assigned to me that still need doing (ClickUp "Assigned comments"). */
+function AssignedCommentsCard() {
+  const wd = useWorkspace()!;
+  const openTask = useUI((s) => s.openTask);
+  const navigate = useNavigate();
+  const { data } = useQuery({ queryKey: ['assigned-comments', wd.ws.id], queryFn: () => api.get<AssignedComment[]>(`/comments/assigned?workspaceId=${wd.ws.id}`) });
+  const resolve = async (id: string) => {
+    queryClient.setQueryData<AssignedComment[]>(['assigned-comments', wd.ws.id], (old) => old?.filter((c) => c.id !== id));
+    await api.patch(`/comments/${id}`, { resolved: true }).catch((e) => toast.error(errorMessage(e)));
+    queryClient.invalidateQueries({ queryKey: ['assigned-comments'] });
+  };
+  return (
+    <Card className="h-[380px]" title="Assigned comments" icon={<UserCheck size={16} />} right={<span className="text-xs text-fg-faint">{data?.length ?? 0} open</span>}>
+      {data?.length ? (
+        <div className="divide-y divide-line" data-testid="assigned-comments">
+          {data.map((c) => (
+            <div key={c.id} className="group flex items-start gap-2.5 px-4 py-2.5 hover:bg-hover">
+              <Tooltip content="Resolve">
+                <button onClick={() => resolve(c.id)} className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-strong text-transparent hover:border-[#00B884] hover:text-[#00B884]" aria-label="Resolve">
+                  <Check size={11} />
+                </button>
+              </Tooltip>
+              <button className="min-w-0 flex-1 text-left" onClick={() => (c.task ? openTask(c.task.id) : c.doc && navigate(`/docs/${c.doc.id}`))}>
+                <span className="line-clamp-2 text-[13px]">{htmlToPlain(c.body)}</span>
+                <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-fg-faint">
+                  <Avatar user={c.user} size="xs" /> {c.user.name} · {c.task ? c.task.name : c.doc?.title || 'Untitled doc'} · {timeAgo(c.createdAt)}
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty text="No comments waiting for you" />
+      )}
+    </Card>
+  );
+}
+
+const htmlToPlain = (html: string) => {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  return d.textContent ?? '';
+};

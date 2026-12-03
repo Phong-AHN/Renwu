@@ -66,6 +66,8 @@ const TYPES: [string, string][] = [
   ['assigned', 'Assigned to me'],
   ['comment', 'Comments on my tasks'],
   ['mention', '@mentions'],
+  ['comment_assigned', 'Comments assigned to me'],
+  ['comment_resolved', 'My assigned comments resolved'],
   ['status', 'Status changes'],
   ['priority', 'Priority changes'],
   ['due_date', 'Due date changes'],

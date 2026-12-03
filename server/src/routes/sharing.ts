@@ -85,7 +85,7 @@ router.post('/docs/:id/versions/:vid/restore', async (req, res) => {
 
 router.get('/docs/:id/comments', async (req, res) => {
   await authorize(req.userId, 'doc', req.params.id);
-  const rows = await prisma.comment.findMany({ where: { docId: req.params.id }, include: { user: { select: userSelect } }, orderBy: { createdAt: 'asc' } });
+  const rows = await prisma.comment.findMany({ where: { docId: req.params.id }, include: { user: { select: userSelect }, assignee: { select: userSelect } }, orderBy: { createdAt: 'asc' } });
   res.json(rows.map((c) => ({ ...c, reactions: parseJSON(c.reactions, {}) })));
 });
 

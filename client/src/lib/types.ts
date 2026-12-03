@@ -242,6 +242,19 @@ export interface Comment {
   reactions: Record<string, string[]>;
   createdAt: string;
   updatedAt: string;
+  /** Assigned comment: an action item for this person until resolved. */
+  assigneeId?: string | null;
+  assignee?: User | null;
+  resolvedAt?: string | null;
+}
+
+export interface AssignedComment {
+  id: string;
+  body: string;
+  createdAt: string;
+  user: User;
+  task: { id: string; name: string; seq: number; status: { name: string; color: string; type: string }; list: { name: string } } | null;
+  doc: { id: string; title: string } | null;
 }
 
 export interface Activity {

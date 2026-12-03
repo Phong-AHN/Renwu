@@ -105,7 +105,7 @@ export async function loadTaskDetail(id: string) {
       }),
       prisma.comment.findMany({
         where: { taskId: id },
-        include: { user: { select: userSelect } },
+        include: { user: { select: userSelect }, assignee: { select: userSelect } },
         orderBy: { createdAt: 'asc' },
       }),
       prisma.activity.findMany({
