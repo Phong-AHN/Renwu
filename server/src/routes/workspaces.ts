@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { prisma, userSelect, parseJSON, badRequest, forbidden } from '../lib/core.js';
+import { prisma, userSelect, parseJSON, badRequest, forbidden, notFound } from '../lib/core.js';
 import { administersAllWorkspacesOf, authorize, requireMember, visibleSpaceIds } from '../lib/access.js';
 import { invalidate, joinUserToWorkspace } from '../lib/realtime.js';
 import { generateTempPassword } from '../lib/secrets.js';
@@ -131,6 +131,7 @@ router.get('/:id/bootstrap', async (req, res) => {
   favTasks.forEach((t) => (favoriteNames[t.id] = { name: t.name, color: t.status.color }));
   favGoals.forEach((g) => (favoriteNames[g.id] = { name: g.name, color: g.color }));
   const withCount = <T extends { id: string }>(l: T) => ({ ...l, taskCount: countMap[l.id] ?? 0 });
+  const groups = await prisma.userGroup.findMany({ where: { workspaceId }, include: { members: { select: { userId: true } } }, orderBy: { name: 'asc' } });
   res.json({
     workspace,
     role: me.role,
@@ -145,7 +146,80 @@ router.get('/:id/bootstrap', async (req, res) => {
     taskTypes,
     customFields: fields.map((f) => ({ ...f, config: parseJSON(f.config, {}) })),
     favorites: favorites.map((f) => ({ ...f, meta: favoriteNames[f.entityId] ?? null })),
+    groups: groups.map(({ members: m, ...g }) => ({ ...g, memberIds: m.map((x) => x.userId) })),
   });
+});
+
+/* ----------------------------- User groups ("Teams") ----------------------------- */
+
+const groupBody = z.object({
+  name: z.string().trim().min(1).max(60),
+  handle: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/, 'Handle: letters, numbers, - and _ (e.g. design-team)')
+    .optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  memberIds: z.array(z.string()).max(500).optional(),
+});
+const slug = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'team';
+
+/** Check the people first, so a bad request changes nothing. */
+async function checkGroupMembers(workspaceId: string, memberIds: string[]) {
+  const ids = [...new Set(memberIds)];
+  const valid = await prisma.workspaceMember.count({ where: { workspaceId, userId: { in: ids } } });
+  if (valid !== ids.length) throw badRequest('Everyone in a team must be a member of this workspace');
+  return ids;
+}
+
+async function setGroupMembers(groupId: string, ids: string[]) {
+  await prisma.userGroupMember.deleteMany({ where: { groupId } });
+  await prisma.userGroupMember.createMany({ data: ids.map((userId) => ({ groupId, userId })), skipDuplicates: true });
+}
+
+router.post('/:id/groups', async (req, res) => {
+  const workspaceId = req.params.id;
+  await authorize(req.userId, 'workspace', workspaceId, { admin: true });
+  const body = groupBody.parse(req.body);
+  const handle = body.handle ?? slug(body.name);
+  if (await prisma.userGroup.findUnique({ where: { workspaceId_handle: { workspaceId, handle } } })) throw badRequest(`@${handle} is already used by another team`);
+  const ids = await checkGroupMembers(workspaceId, body.memberIds ?? []);
+  const g = await prisma.userGroup.create({ data: { workspaceId, name: body.name, handle, color: body.color ?? '#7B68EE' } });
+  await setGroupMembers(g.id, ids);
+  invalidate(workspaceId, [['bootstrap', workspaceId]]);
+  res.json({ ...g, memberIds: body.memberIds ?? [] });
+});
+
+router.patch('/:id/groups/:gid', async (req, res) => {
+  const workspaceId = req.params.id;
+  await authorize(req.userId, 'workspace', workspaceId, { admin: true });
+  const g = await prisma.userGroup.findFirst({ where: { id: req.params.gid, workspaceId } });
+  if (!g) throw notFound('Team');
+  const body = groupBody.partial().parse(req.body);
+  if (body.handle && body.handle !== g.handle && (await prisma.userGroup.findUnique({ where: { workspaceId_handle: { workspaceId, handle: body.handle } } })))
+    throw badRequest(`@${body.handle} is already used by another team`);
+  const ids = body.memberIds ? await checkGroupMembers(workspaceId, body.memberIds) : null;
+  await prisma.userGroup.update({ where: { id: g.id }, data: { name: body.name, handle: body.handle, color: body.color } });
+  if (ids) await setGroupMembers(g.id, ids);
+  invalidate(workspaceId, [['bootstrap', workspaceId]]);
+  res.json({ ok: true });
+});
+
+router.delete('/:id/groups/:gid', async (req, res) => {
+  const workspaceId = req.params.id;
+  await authorize(req.userId, 'workspace', workspaceId, { admin: true });
+  await prisma.userGroup.deleteMany({ where: { id: req.params.gid, workspaceId } });
+  invalidate(workspaceId, [['bootstrap', workspaceId]]);
+  res.json({ ok: true });
 });
 
 router.patch('/:id', async (req, res) => {

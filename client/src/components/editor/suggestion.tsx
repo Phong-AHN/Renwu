@@ -5,7 +5,7 @@ import { Extension, type Editor, type Range } from '@tiptap/core';
 import { ReactRenderer } from '@tiptap/react';
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
 import { CheckSquare, Code2, Heading1, Heading2, Heading3, List, ListOrdered, Minus, Quote, Type, Image as ImageIcon, Table as TableIcon, Youtube } from 'lucide-react';
-import type { Member } from '../../lib/types';
+import type { Member, UserGroup } from '../../lib/types';
 import { cn } from '../../lib/utils';
 import { Avatar } from '../ui/Avatar';
 
@@ -162,12 +162,16 @@ export const SlashCommand = Extension.create({
 
 /* ----------------------------- Mentions ----------------------------- */
 
-export const MentionList = forwardRef<SuggestionListHandle, SuggestionProps<Member>>(function MentionList(props, ref) {
-  const select = (m: Member) => props.command({ id: m.id, label: m.name } as any);
+type MentionItem = Member | (UserGroup & { kind: 'group' });
+const isGroup = (m: MentionItem): m is UserGroup & { kind: 'group' } => (m as { kind?: string }).kind === 'group';
+
+export const MentionList = forwardRef<SuggestionListHandle, SuggestionProps<MentionItem>>(function MentionList(props, ref) {
+  // A team mention is stored as "group:<id>" and notifies all its members.
+  const select = (m: MentionItem) => props.command((isGroup(m) ? { id: `group:${m.id}`, label: m.handle } : { id: m.id, label: m.name }) as any);
   const [index, setIndex] = useListNav(props.items, select, ref);
   return (
     <div className="menu w-[240px] max-h-[280px]">
-      <div className="menu-label">People</div>
+      <div className="menu-label">People & teams</div>
       {props.items.length ? (
         props.items.map((m, i) => (
           <button
@@ -177,8 +181,20 @@ export const MentionList = forwardRef<SuggestionListHandle, SuggestionProps<Memb
             onMouseEnter={() => setIndex(i)}
             onClick={() => select(m)}
           >
-            <Avatar user={m} size="sm" tooltip={false} />
-            <span className="flex-1 truncate">{m.name}</span>
+            {isGroup(m) ? (
+              <>
+                <span className="flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold text-white" style={{ background: m.color }}>
+                  {m.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="flex-1 truncate">@{m.handle}</span>
+                <span className="text-[11px] text-fg-faint">{m.memberIds.length} people</span>
+              </>
+            ) : (
+              <>
+                <Avatar user={m} size="sm" tooltip={false} />
+                <span className="flex-1 truncate">{m.name}</span>
+              </>
+            )}
           </button>
         ))
       ) : (

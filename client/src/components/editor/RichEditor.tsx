@@ -97,8 +97,12 @@ export function RichEditor({
                 `@${node.attrs.label ?? node.attrs.id}`,
               ],
               suggestion: {
-                items: ({ query }) =>
-                  (getWorkspaceData()?.members ?? []).filter((m) => m.name.toLowerCase().includes(query.toLowerCase())).slice(0, 8),
+                items: ({ query }) => {
+                  const wd = getWorkspaceData();
+                  const q = query.toLowerCase();
+                  const teams = (wd?.groups ?? []).filter((g) => g.handle.includes(q) || g.name.toLowerCase().includes(q)).map((g) => ({ ...g, kind: 'group' as const }));
+                  return [...teams.slice(0, 4), ...(wd?.members ?? []).filter((m) => m.name.toLowerCase().includes(q)).slice(0, 8)];
+                },
                 render: popupRenderer(MentionList),
               },
             }),

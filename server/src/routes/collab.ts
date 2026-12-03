@@ -53,7 +53,7 @@ router.post('/tasks/:id/comments', async (req, res) => {
   });
   await notifyAssignedComment(workspaceId, req.userId, comment);
   const audience = await taskAudience(req.params.id);
-  const mentioned = mentionIds(body.body);
+  const mentioned = await mentionIds(body.body);
   await addWatchers(req.params.id, [req.userId]);
   const preview = htmlToText(body.body, 100);
   await notifyUsers({
@@ -408,7 +408,7 @@ router.post('/chat/channels/:id/messages', async (req, res) => {
   });
   const preview = htmlToText(body.body, 100) || `sent ${body.attachments.length} file(s)`;
   const where = msg.channel.type === 'dm' ? 'a direct message' : `#${msg.channel.name}`;
-  await notifyUsers({ workspaceId, actorId: req.userId, type: 'chat_mention', text: `mentioned you in ${where}: "${preview}"`, userIds: mentionIds(body.body) });
+  await notifyUsers({ workspaceId, actorId: req.userId, type: 'chat_mention', text: `mentioned you in ${where}: "${preview}"`, userIds: await mentionIds(body.body) });
   if (msg.channel.type === 'dm')
     await notifyUsers({ workspaceId, actorId: req.userId, type: 'dm', text: `sent you a message: "${preview}"`, userIds: msg.channel.members.map((m) => m.userId) });
   if (root && root.userId !== req.userId)

@@ -130,6 +130,16 @@ export interface Bootstrap {
   customFields: CustomField[];
   favorites: Favorite[];
   taskTypes: TaskType[];
+  groups?: UserGroup[];
+}
+
+/** A team of people: @handle mentions everyone, assigning it adds everyone. */
+export interface UserGroup {
+  id: string;
+  name: string;
+  handle: string;
+  color: string;
+  memberIds: string[];
 }
 
 export interface TaskType {

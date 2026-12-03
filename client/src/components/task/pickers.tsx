@@ -88,6 +88,7 @@ export function AssigneeMenu({
 }) {
   const [q, setQ] = useState('');
   const list = members.filter((m) => (m.name + m.email).toLowerCase().includes(q.toLowerCase()));
+  const teams = (getWorkspaceData()?.groups ?? []).filter((g) => (g.name + g.handle).toLowerCase().includes(q.toLowerCase()));
   const toggle = (id: string) => {
     if (single) return onChange(value.includes(id) ? [] : [id]);
     onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
@@ -107,6 +108,31 @@ export function AssigneeMenu({
         );
       })}
       {!list.length && <div className="px-2 py-3 text-center text-xs text-fg-faint">No people found</div>}
+      {!single && teams.length > 0 && (
+        <>
+          <div className="menu-label">Teams</div>
+          {teams.map((g) => {
+            const ids = g.memberIds.filter((id) => members.some((m) => m.id === id));
+            const all = ids.length > 0 && ids.every((id) => value.includes(id));
+            return (
+              <button
+                key={g.id}
+                className="menu-item"
+                data-team={g.handle}
+                onClick={() => onChange(all ? value.filter((v) => !ids.includes(v)) : [...new Set([...value, ...ids])])}
+                title={all ? 'Remove everyone in this team' : 'Assign everyone in this team'}
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold text-white" style={{ background: g.color }}>
+                  {g.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="flex-1 truncate">{g.name}</span>
+                <span className="text-[11px] text-fg-faint">{ids.length}</span>
+                {all && <Check size={14} className="text-primary" />}
+              </button>
+            );
+          })}
+        </>
+      )}
       {value.length > 0 && !single && (
         <>
           <div className="menu-sep" />

@@ -5,7 +5,7 @@ import { api, errorMessage, queryClient } from './api';
 import { useUI } from '../store/ui';
 import { useAuth } from '../store/auth';
 import { STATUS_TYPE_ORDER, isDone } from './utils';
-import type { Bootstrap, CustomField, Folder, List, Location, Member, Space, Status, Tag, Task, TaskDetail, User, View, Workspace, TaskType, Recurrence } from './types';
+import type { Bootstrap, CustomField, Folder, List, Location, Member, Space, Status, Tag, Task, TaskDetail, User, View, Workspace, TaskType, Recurrence, UserGroup } from './types';
 
 export const useMe = () => useAuth((s) => s.user)!;
 
@@ -35,6 +35,7 @@ export interface WorkspaceData {
   role: Bootstrap['role'];
   members: Member[];
   memberMap: Map<string, Member>;
+  groups: UserGroup[];
   spaces: Space[];
   spaceMap: Map<string, Space>;
   folderMap: Map<string, Folder>;
@@ -158,6 +159,7 @@ export function buildWorkspaceData(b: Bootstrap): WorkspaceData {
     role: b.role,
     members: b.members,
     memberMap: new Map(b.members.map((m) => [m.id, m])),
+    groups: b.groups ?? [],
     spaces: b.spaces,
     spaceMap,
     folderMap,

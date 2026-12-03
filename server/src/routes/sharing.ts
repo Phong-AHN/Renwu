@@ -95,7 +95,7 @@ router.post('/docs/:id/comments', async (req, res) => {
   if (body.parentId && !(await prisma.comment.findFirst({ where: { id: body.parentId, docId: req.params.id } }))) throw badRequest('Invalid thread');
   const c = await prisma.comment.create({ data: { docId: req.params.id, userId: req.userId, body: body.body, parentId: body.parentId ?? null }, include: { user: { select: userSelect } } });
   const doc = await prisma.doc.findUnique({ where: { id: req.params.id }, select: { title: true, creatorId: true } });
-  await notifyUsers({ workspaceId, actorId: req.userId, type: 'doc_comment', text: `commented on “${doc?.title || 'Untitled'}”: "${htmlToText(body.body, 80)}"`, userIds: [...mentionIds(body.body), ...(doc ? [doc.creatorId] : [])] });
+  await notifyUsers({ workspaceId, actorId: req.userId, type: 'doc_comment', text: `commented on “${doc?.title || 'Untitled'}”: "${htmlToText(body.body, 80)}"`, userIds: [...(await mentionIds(body.body)), ...(doc ? [doc.creatorId] : [])] });
   invalidate(workspaceId, [['doc-comments', req.params.id]], req.socketId);
   res.json({ ...c, reactions: {} });
 });

@@ -639,11 +639,20 @@ export async function nextSeq(workspaceId: string) {
   return ws.taskSeq;
 }
 
-export function mentionIds(html: string): string[] {
+/** People @mentioned in rich text; mentioning a team (`group:<id>`) mentions all its members. */
+export async function mentionIds(html: string): Promise<string[]> {
   const ids = new Set<string>();
+  const groups: string[] = [];
   const re = /data-id="([^"]+)"/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) ids.add(m[1]);
+  while ((m = re.exec(html))) {
+    if (m[1].startsWith('group:')) groups.push(m[1].slice(6));
+    else ids.add(m[1]);
+  }
+  if (groups.length) {
+    const members = await prisma.userGroupMember.findMany({ where: { groupId: { in: groups } }, select: { userId: true } });
+    members.forEach((x) => ids.add(x.userId));
+  }
   return [...ids];
 }
 

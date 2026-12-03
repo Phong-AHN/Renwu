@@ -15,6 +15,7 @@ import { Modal, ModalHeader, confirmDialog, promptDialog } from '../components/u
 import { TaskTypesSettings, TemplatesSettings } from '../components/settings/LibrarySettings';
 import { ApiTokensSettings, AvatarUploader, CalendarSyncSettings, NotificationSettings, SecuritySettings, WebhooksSettings } from '../components/settings/AccountSettings';
 import { ImportPanel } from '../components/settings/ImportPanel';
+import { TeamsSettings } from '../components/settings/TeamsSettings';
 import { CreateFieldModal, FIELD_TYPES } from '../components/task/CreateFieldModal';
 
 const TABS = [
@@ -417,6 +418,7 @@ function Members() {
         ))}
       </div>
       {issued && <TempPasswordDialog {...issued} onClose={() => setIssued(null)} />}
+      <TeamsSettings />
     </>
   );
 }
