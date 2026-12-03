@@ -196,3 +196,14 @@ export function locationValue(v: unknown): GeoValue | null {
 }
 /** Text of any field value for search, filters, sorting and CSV. */
 export const fieldText = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) && 'address' in v ? String((v as GeoValue).address) : String(v));
+
+/** Long spans for Time in Status / cycle time: "3d 4h", "5h 20m", "12m". */
+export function humanSpan(seconds: number) {
+  const s = Math.max(0, Math.round(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h) return m ? `${h}h ${m}m` : `${h}h`;
+  return m ? `${m}m` : '<1m';
+}

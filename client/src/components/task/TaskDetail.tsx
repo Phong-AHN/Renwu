@@ -47,7 +47,7 @@ import { confirmDialog } from '../ui/Modal';
 import { RichEditor } from '../editor/RichEditor';
 import { AssigneeControl, DateControl, EstimateControl, FieldControl, PointsControl, PriorityControl, StatusControl, TagsControl } from './controls';
 import { AssigneeMenu, ListPicker } from './pickers';
-import { Attachments, Checklists, Relationships, Subtasks, TaskSearchMenu, TimeTracker, uploadFiles } from './TaskSections';
+import { Attachments, Checklists, Relationships, Subtasks, TaskSearchMenu, TimeInStatus, TimeTracker, uploadFiles } from './TaskSections';
 import { ActivityPanel } from './ActivityPanel';
 import { TypeIcon, TypeMenu } from '../library/TaskTypes';
 import { RecurrenceControl } from '../library/Recurrence';
@@ -530,6 +530,7 @@ function TaskDetailBody({ task, mode, onClose }: { task: TTaskDetail; mode: 'mod
               <Subtasks task={task} />
               <Checklists task={task} />
               <Attachments task={task} />
+              <TimeInStatus task={task} />
             </div>
           </div>
         </div>

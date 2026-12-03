@@ -21,11 +21,12 @@ import {
   X,
   CornerDownRight,
   GitBranch,
+  ChevronRight,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { taskActions, useMe, useWorkspace } from '../../lib/hooks';
 import type { Checklist, Relation, SearchResults, TaskDetail, TimeEntry } from '../../lib/types';
-import { cn, customId, formatBytes, formatDuration, isDone, parseDuration, timeAgo } from '../../lib/utils';
+import { cn, customId, formatBytes, formatDuration, humanSpan, isDone, parseDuration, timeAgo } from '../../lib/utils';
 import { useUI } from '../../store/ui';
 import { Avatar } from '../ui/Avatar';
 import { MenuItem, Popover, Tooltip } from '../ui/Popover';
@@ -588,5 +589,56 @@ export function TimeTracker({ task }: { task: TaskDetail }) {
         </button>
       </Popover>
     </div>
+  );
+}
+
+/* ----------------------------- Time in status ----------------------------- */
+
+interface StatusTotal {
+  name: string;
+  color: string;
+  type: string;
+  seconds: number;
+  current: boolean;
+  visits: number;
+}
+
+/** How long this task spent in each status (from its status history). */
+export function TimeInStatus({ task }: { task: TaskDetail }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery({
+    queryKey: ['time-in-status', task.id, task.status.id, task.updatedAt],
+    queryFn: () => api.get<{ totals: StatusTotal[] }>(`/tasks/${task.id}/time-in-status`),
+    enabled: open,
+  });
+  const total = (data?.totals ?? []).reduce((n, t) => n + t.seconds, 0) || 1;
+  return (
+    <section data-testid="time-in-status">
+      <button className="mb-2 flex w-full items-center gap-2 text-left" onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown size={15} className="text-fg-faint" /> : <ChevronRight size={15} className="text-fg-faint" />}
+        <h3 className="text-[15px] font-semibold">Time in status</h3>
+        <span className="text-xs text-fg-muted">How long it stayed in each status</span>
+      </button>
+      {open && data && (
+        <div className="rounded-lg border border-line bg-surface p-3">
+          <div className="mb-3 flex h-2 overflow-hidden rounded-full bg-hover">
+            {data.totals.map((t) => (
+              <span key={t.name} title={`${t.name}: ${humanSpan(t.seconds)}`} style={{ width: `${(t.seconds / total) * 100}%`, background: t.color }} />
+            ))}
+          </div>
+          <div className="space-y-1.5">
+            {data.totals.map((t) => (
+              <div key={t.name} className="flex items-center gap-2 text-[13px]" data-status-time={t.name}>
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color }} />
+                <span className="flex-1 truncate">{t.name}</span>
+                {t.visits > 1 && <span className="text-[11px] text-fg-faint">{t.visits}×</span>}
+                {t.current && <span className="rounded bg-primary-soft px-1.5 text-[10px] font-semibold text-primary uppercase">now</span>}
+                <span className="w-[70px] text-right font-medium tabular-nums">{humanSpan(t.seconds)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

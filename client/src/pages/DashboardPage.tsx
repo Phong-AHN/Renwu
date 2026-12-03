@@ -33,6 +33,10 @@ import {
   Sigma,
   Target,
   Globe,
+  Timer,
+  RotateCw,
+  Hourglass,
+  TrendingUp,
 } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useTasks, useWorkspace } from '../lib/hooks';
@@ -60,6 +64,10 @@ const WIDGET_TYPES = [
   { type: 'calculation', title: 'Calculation', hint: 'Sum or average of points, estimates or a number field', icon: <Sigma size={18} />, size: 3, config: { op: 'sum', field: 'points' } },
   { type: 'goals', title: 'Goals', hint: 'Progress of your Goals', icon: <Target size={18} />, size: 6, config: {} },
   { type: 'embed', title: 'Embed', hint: 'Any web page (https)', icon: <Globe size={18} />, size: 6, config: { url: '' } },
+  { type: 'time_in_status', title: 'Time in status', hint: 'Average time tasks spend in each status', icon: <Timer size={18} />, size: 6, config: {} },
+  { type: 'cycle_time', title: 'Cycle time', hint: 'From first “in progress” to done', icon: <RotateCw size={18} />, size: 6, config: {} },
+  { type: 'lead_time', title: 'Lead time', hint: 'From created to done', icon: <Hourglass size={18} />, size: 6, config: {} },
+  { type: 'burnup', title: 'Burnup', hint: 'Total scope vs completed, last 30 days', icon: <TrendingUp size={18} />, size: 6, config: {} },
 ];
 const METRICS: Record<string, { label: string; color: string; icon: React.ReactNode; fn: (t: Task[]) => number }> = {
   total: { label: 'Total tasks', color: '#7B68EE', icon: <ListChecks size={18} />, fn: (t) => t.length },
@@ -507,6 +515,37 @@ function WidgetBody({ widget, tasks, allTasks, time, onNotes }: { widget: Widget
         </ResponsiveContainer>
       );
     }
+    case 'time_in_status':
+    case 'cycle_time':
+    case 'lead_time':
+      return <StatusTimeWidget kind={widget.type} config={widget.config} />;
+    case 'burnup': {
+      const days = eachDayOfInterval({ start: addDays(startOfDay(new Date()), -29), end: startOfDay(new Date()) });
+      const top = tasks.filter((t) => !t.parentId);
+      const usePts = top.some((t) => t.points);
+      const w = (t: Task) => (usePts ? (t.points ?? 0) : 1);
+      const data = days.map((d) => {
+        const end = addDays(d, 1).getTime();
+        const existing = top.filter((t) => new Date(t.createdAt).getTime() < end);
+        return {
+          name: format(d, 'MMM d'),
+          scope: existing.reduce((n, t) => n + w(t), 0),
+          done: existing.filter((t) => t.closedAt && isDone(t.status.type) && new Date(t.closedAt).getTime() < end).reduce((n, t) => n + w(t), 0),
+        };
+      });
+      return (
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 10, right: 6, left: -26, bottom: 0 }}>
+            <CartesianGrid stroke="var(--line)" vertical={false} />
+            <XAxis dataKey="name" tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} interval={6} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} />
+            <RTooltip contentStyle={tooltipStyle} />
+            <Area type="monotone" dataKey="scope" name={usePts ? 'Total points' : 'Total tasks'} stroke="#87909E" strokeDasharray="4 3" fill="none" />
+            <Area type="monotone" dataKey="done" name="Completed" stroke="#00B884" strokeWidth={2} fill="#00B88422" />
+          </AreaChart>
+        </ResponsiveContainer>
+      );
+    }
     case 'calculation': {
       const field = String(widget.config.field ?? 'points');
       const values = tasks
@@ -574,14 +613,14 @@ function WidgetBody({ widget, tasks, allTasks, time, onNotes }: { widget: Widget
   }
 }
 
-function Bars({ data, unit }: { data: { name: string; value: number; color: string }[]; unit?: string }) {
+function Bars({ data, unit, label }: { data: { name: string; value: number; color: string }[]; unit?: string; label?: string }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 10, right: 4, left: -26, bottom: 0 }}>
         <CartesianGrid stroke="var(--line)" vertical={false} />
         <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} axisLine={false} tickLine={false} interval={0} />
         <YAxis allowDecimals={!!unit} tick={{ fontSize: 10, fill: 'var(--fg-faint)' }} axisLine={false} tickLine={false} unit={unit} />
-        <RTooltip cursor={{ fill: 'var(--hover)' }} contentStyle={tooltipStyle} formatter={(v: number) => [`${v}${unit ?? ''}`, unit ? 'Tracked' : 'Tasks']} />
+        <RTooltip cursor={{ fill: 'var(--hover)' }} contentStyle={tooltipStyle} formatter={(v: number) => [`${v}${unit ?? ''}`, label ?? (unit ? 'Tracked' : 'Tasks')]} />
         <Bar dataKey="value" radius={[5, 5, 0, 0]} maxBarSize={44}>
           {data.map((d) => (
             <Cell key={d.name} fill={d.color} />
@@ -593,6 +632,57 @@ function Bars({ data, unit }: { data: { name: string; value: number; color: stri
 }
 
 export { formatDuration };
+
+interface StatusReport {
+  days: number;
+  statuses: { name: string; color: string; type: string; seconds: number; tasks: number; avgSeconds: number }[];
+  completed: { id: string; name: string; seq: number; createdAt: string; startedAt: string | null; closedAt: string }[];
+}
+
+/** Time in status, cycle time and lead time (status history comes from the server). */
+function StatusTimeWidget({ kind, config }: { kind: string; config: Record<string, any> }) {
+  const wd = useWorkspace()!;
+  const q = new URLSearchParams({ workspaceId: wd.ws.id, days: '90', ...(config.listId ? { listId: config.listId } : config.spaceId ? { spaceId: config.spaceId } : {}) });
+  const { data } = useQuery({ queryKey: ['status-report', q.toString()], queryFn: () => api.get<StatusReport>(`/reports/status-time?${q}`) });
+  if (!data) return <Hint text="Loading…" />;
+  if (kind === 'time_in_status') {
+    const rows = data.statuses.filter((s) => s.type !== 'closed' && s.type !== 'done').map((s) => ({ name: s.name, value: +(s.avgSeconds / 86400).toFixed(1), color: s.color }));
+    return rows.length ? <Bars data={rows} unit=" d" label="Average per task" /> : <Hint text="No status history yet" />;
+  }
+  const spans = data.completed
+    .map((t) => {
+      const from = kind === 'cycle_time' ? t.startedAt : t.createdAt;
+      return from ? { closedAt: new Date(t.closedAt), days: (new Date(t.closedAt).getTime() - new Date(from).getTime()) / 86400000 } : null;
+    })
+    .filter((x): x is { closedAt: Date; days: number } => !!x && x.days >= 0);
+  if (!spans.length) return <Hint text={kind === 'cycle_time' ? 'No task went through an “in progress” status to done in the last 90 days' : 'No tasks completed in the last 90 days'} />;
+  const sorted = spans.map((s) => s.days).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+  const weeks = Array.from({ length: 8 }, (_, i) => startOfWeek(addDays(new Date(), -7 * (7 - i)), { weekStartsOn: 1 }));
+  const bars = weeks.map((w) => {
+    const inWeek = spans.filter((s) => s.closedAt >= w && s.closedAt < addDays(w, 7));
+    return { name: format(w, 'MMM d'), value: inWeek.length ? +(inWeek.reduce((n, s) => n + s.days, 0) / inWeek.length).toFixed(1) : 0, color: kind === 'cycle_time' ? '#7B68EE' : '#0AB4FF' };
+  });
+  return (
+    <div className="flex h-full flex-col" data-testid={`widget-${kind}`}>
+      <div className="mb-2 flex items-end gap-5">
+        <span>
+          <span className="text-[28px] leading-none font-bold tracking-tight" data-median>
+            {median < 1 ? `${Math.round(median * 24)}h` : `${median.toFixed(1)}d`}
+          </span>
+          <span className="ml-1 text-xs text-fg-muted">median</span>
+        </span>
+        <span className="text-xs text-fg-muted">
+          avg {avg < 1 ? `${Math.round(avg * 24)}h` : `${avg.toFixed(1)}d`} · {spans.length} tasks · 90 days
+        </span>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Bars data={bars} unit=" d" label="Average that week" />
+      </div>
+    </div>
+  );
+}
 
 function Hint({ text }: { text: string }) {
   return <div className="flex h-full items-center justify-center px-4 text-center text-[13px] text-fg-faint">{text}</div>;

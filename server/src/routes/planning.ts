@@ -1,8 +1,9 @@
 /* Sprints, CSV import and per-assignee estimates. */
 import { Router } from 'express';
+import { statusIntervals, totalsFor } from '../lib/statusTime.js';
 import { z } from 'zod';
 import { prisma, badRequest, notFound, toDate } from '../lib/core.js';
-import { authorize } from '../lib/access.js';
+import { authorize, listScope, requireMember } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 import { addWatchers, applyTaskPatch, broadcastTask, effectiveStatuses, isDoneType, logActivity } from '../lib/tasks.js';
 
@@ -162,6 +163,69 @@ router.put('/tasks/:id/assignees/:userId/estimate', async (req, res) => {
   await prisma.task.update({ where: { id: req.params.id }, data: { timeEstimate: total || null } });
   broadcastTask(ws, [req.params.id], req.socketId);
   res.json({ ok: true, total });
+});
+
+/* ----------------------------- Time in Status ----------------------------- */
+
+router.get('/tasks/:id/time-in-status', async (req, res) => {
+  await authorize(req.userId, 'task', req.params.id);
+  const t = await prisma.task.findUniqueOrThrow({ where: { id: req.params.id }, select: { id: true, listId: true, createdAt: true, status: { select: { name: true, color: true, type: true } } } });
+  const intervals = (await statusIntervals([t])).get(t.id) ?? [];
+  res.json({ totals: totalsFor(intervals), intervals });
+});
+
+/**
+ * Time-in-status and cycle/lead time data for a dashboard source (workspace, a Space or a List):
+ * open tasks plus tasks closed in the last `days` days (max 365).
+ */
+router.get('/reports/status-time', async (req, res) => {
+  const workspaceId = String(req.query.workspaceId || '');
+  const me = await requireMember(req.userId, workspaceId);
+  const days = Math.min(365, Math.max(7, Number(req.query.days) || 90));
+  const since = new Date(Date.now() - days * 86400000);
+  const listId = req.query.listId ? String(req.query.listId) : null;
+  const spaceId = req.query.spaceId ? String(req.query.spaceId) : null;
+  if (listId) await authorize(req.userId, 'list', listId);
+  if (spaceId) await authorize(req.userId, 'space', spaceId);
+  const tasks = await prisma.task.findMany({
+    where: {
+      workspaceId,
+      archived: false,
+      parentId: null,
+      OR: [{ closedAt: null }, { closedAt: { gte: since } }],
+      ...(listId ? { listId } : {}),
+      list: { archived: false, ...(spaceId ? { spaceId } : {}), ...(await listScope(req.userId, workspaceId, me.role)) },
+    },
+    select: { id: true, name: true, seq: true, listId: true, createdAt: true, closedAt: true, status: { select: { name: true, color: true, type: true } } },
+    take: 5000,
+  });
+  const intervals = await statusIntervals(tasks);
+  const now = Date.now();
+  const per = new Map<string, { name: string; color: string; type: string; seconds: number; tasks: Set<string> }>();
+  for (const [taskId, list] of intervals) {
+    for (const i of list) {
+      // Only time spent inside the window counts.
+      const from = Math.max(i.from.getTime(), since.getTime());
+      const to = i.to?.getTime() ?? now;
+      if (to <= from) continue;
+      const k = i.name.toLowerCase();
+      const e = per.get(k) ?? { name: i.name, color: i.color, type: i.type, seconds: 0, tasks: new Set<string>() };
+      e.seconds += Math.round((to - from) / 1000);
+      e.tasks.add(taskId);
+      per.set(k, e);
+    }
+  }
+  const completed = tasks
+    .filter((t) => t.closedAt && (t.status.type === 'done' || t.status.type === 'closed'))
+    .map((t) => {
+      const firstActive = (intervals.get(t.id) ?? []).find((i) => i.type === 'active');
+      return { id: t.id, name: t.name, seq: t.seq, createdAt: t.createdAt, startedAt: firstActive?.from ?? null, closedAt: t.closedAt! };
+    });
+  res.json({
+    days,
+    statuses: [...per.values()].map(({ tasks: ts, ...e }) => ({ ...e, tasks: ts.size, avgSeconds: Math.round(e.seconds / Math.max(1, ts.size)) })),
+    completed,
+  });
 });
 
 export default router;
