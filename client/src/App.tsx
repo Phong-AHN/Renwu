@@ -42,6 +42,8 @@ export default function App() {
         <Route path="/p/form/:token" element={<PublicForm />} />
         <Route path="/login" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="login" />} />
         <Route path="/register" element={token ? <Navigate to="/home" replace /> : <LoginPage mode="register" />} />
+        <Route path="/forgot-password" element={<LoginPage mode="forgot" />} />
+        <Route path="/reset-password" element={<LoginPage mode="reset" />} />
         <Route
           element={
             <RequireAuth>

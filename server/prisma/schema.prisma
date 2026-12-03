@@ -11,23 +11,26 @@ datasource db {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  email         String    @unique
-  name          String
-  passwordHash  String
-  color         String    @default("#7B68EE")
-  avatarUrl     String?
-  title         String?
-  theme         String    @default("light")
-  createdAt     DateTime  @default(now())
-  lastLoginAt   DateTime?
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String
+  passwordHash       String
+  color              String    @default("#7B68EE")
+  avatarUrl          String?
+  title              String?
+  theme              String    @default("light")
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
   // Set when an admin invite or an import created this account; cleared on first sign-in.
   // While set, admins of that workspace may issue a temporary password.
-  placeholderOf String?
-  notifyPrefs   String    @default("{}") // JSON { muted: string[], email: boolean }
-  totpSecret    String? // encrypted; set while 2FA is being set up or enabled
-  totpEnabled   Boolean   @default(false)
-  recoveryCodes String    @default("[]") // JSON of bcrypt hashes (one-time codes)
+  placeholderOf      String?
+  notifyPrefs        String    @default("{}") // JSON { muted: string[], email: boolean }
+  totpSecret         String? // encrypted; set while 2FA is being set up or enabled
+  totpEnabled        Boolean   @default(false)
+  recoveryCodes      String    @default("[]") // JSON of bcrypt hashes (one-time codes)
+  // Sessions (JWTs) issued before this moment are rejected: set by a password reset/change or
+  // "sign out of other devices".
+  sessionsValidAfter DateTime?
 
   memberships        WorkspaceMember[]
   assigned           TaskAssignee[]
@@ -51,6 +54,11 @@ model User {
   reminders          Reminder[]
   notepads           Notepad[]
   apiTokens          ApiToken[]
+  passwordResets     PasswordReset[]
+  assignedComments   Comment[]           @relation("CommentAssignee")
+  calendarFeeds      CalendarFeed[]
+  pushSubscriptions  PushSubscription[]
+  groupMemberships   UserGroupMember[]
 }
 
 model Workspace {
@@ -81,6 +89,8 @@ model Workspace {
   forms         Form[]
   webhooks      Webhook[]
   whiteboards   Whiteboard[]
+  calendarFeeds CalendarFeed[]
+  userGroups    UserGroup[]
 }
 
 model WorkspaceMember {
@@ -297,23 +307,30 @@ model ChecklistItem {
 }
 
 model Comment {
-  id         String   @id @default(cuid())
-  taskId     String?
-  docId      String?
-  userId     String
-  parentId   String?
-  body       String
-  resolved   Boolean  @default(false)
-  reactions  String   @default("{}") // { "👍": ["userId", ...] }
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  externalId String? // id in the system this row was imported from (e.g. ClickUp)
+  id           String    @id @default(cuid())
+  taskId       String?
+  docId        String?
+  userId       String
+  parentId     String?
+  body         String
+  resolved     Boolean   @default(false)
+  reactions    String    @default("{}") // { "👍": ["userId", ...] }
+  // Assigned comment: an action item for one person until it is resolved.
+  assigneeId   String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  externalId   String? // id in the system this row was imported from (e.g. ClickUp)
 
-  task    Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  doc     Doc?      @relation(fields: [docId], references: [id], onDelete: Cascade)
-  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent  Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies Comment[] @relation("Replies")
+  task     Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  doc      Doc?      @relation(fields: [docId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignee User?     @relation("CommentAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  parent   Comment?  @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  Comment[] @relation("Replies")
+
+  @@index([assigneeId])
 }
 
 model Activity {
@@ -413,6 +430,9 @@ model View {
   config      String   @default("{}")
   order       Float    @default(0)
   createdAt   DateTime @default(now())
+  ownerId     String? // set = private view, only its owner sees it
+  isDefault   Boolean  @default(false) // opened first for everyone at this location
+  publicToken String?  @unique // read-only public link
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -816,4 +836,81 @@ model Whiteboard {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+/// One-time "forgot password" links (only a hash of the token is stored).
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Secret iCal feed URL of a person's tasks in one workspace (Google Calendar, Outlook, Apple…).
+model CalendarFeed {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  token       String   @unique
+  scope       String   @default("mine") // mine | all (everything the person can see)
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+}
+
+/// Browser push subscription (Web Push) of one device.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// App-wide settings generated at runtime (e.g. the Web Push VAPID key pair).
+model AppSetting {
+  key   String @id
+  value String
+}
+
+/// User groups ("Teams"): mention @handle or assign the whole group at once.
+model UserGroup {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  handle      String
+  color       String   @default("#7B68EE")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members   UserGroupMember[]
+
+  @@unique([workspaceId, handle])
+}
+
+model UserGroupMember {
+  id      String @id @default(cuid())
+  groupId String
+  userId  String
+
+  group UserGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
 }

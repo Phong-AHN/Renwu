@@ -1,17 +1,24 @@
 import { cn } from '../lib/utils';
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, MailCheck, Sparkles } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useUI } from '../store/ui';
 import type { User } from '../lib/types';
 import { Logo } from '../components/ui/misc';
 
-export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
+type AuthResult = { token: string; user: User; twoFactor?: boolean; ticket?: string };
+
+export default function LoginPage({ mode }: { mode: 'login' | 'register' | 'forgot' | 'reset' }) {
   const setAuth = useAuth((s) => s.setAuth);
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const { data: config } = useQuery({ queryKey: ['auth-config'], queryFn: () => api.get<{ google: string | null; mail: boolean }>('/auth/config'), staleTime: Infinity });
+  const [sent, setSent] = useState<null | 'sent' | 'no-mail'>(null);
+  const [confirm, setConfirm] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,6 +44,31 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
       setBusy(false);
     }
   };
+
+  const handle = (res: AuthResult) => (res.twoFactor && res.ticket ? setTicket(res.ticket) : finish(res));
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const forgot = (e: React.FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      const r = await api.post<{ ok: boolean; mail: boolean }>('/auth/forgot', { email });
+      setSent(r.mail ? 'sent' : 'no-mail');
+    });
+  };
+  const reset = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== confirm) return toast.error('The two passwords are different');
+    run(async () => handle(await api.post<AuthResult>('/auth/reset', { token: params.get('token') ?? '', password })));
+  };
+  const google = (credential: string) => run(async () => handle(await api.post<AuthResult>('/auth/google', { credential })));
 
   const submit = async (e?: React.FormEvent, creds?: { email: string; password: string }) => {
     e?.preventDefault();
@@ -84,10 +116,57 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
             <Logo size={30} />
             <span className="text-lg font-bold">Renwu</span>
           </div>
-          {!ticket && <h2 className="text-[26px] font-bold tracking-tight">{mode === 'login' ? 'Welcome back!' : 'Create your account'}</h2>}
-          {!ticket && <p className="mt-1 text-[14px] text-fg-muted">{mode === 'login' ? 'Log in to continue to your workspace.' : 'Get started for free — no credit card needed.'}</p>}
+          {!ticket && (
+            <h2 className="text-[26px] font-bold tracking-tight">
+              {mode === 'login' ? 'Welcome back!' : mode === 'register' ? 'Create your account' : mode === 'forgot' ? 'Forgot your password?' : 'Choose a new password'}
+            </h2>
+          )}
+          {!ticket && (
+            <p className="mt-1 text-[14px] text-fg-muted">
+              {mode === 'login'
+                ? 'Log in to continue to your workspace.'
+                : mode === 'register'
+                  ? 'Get started for free — no credit card needed.'
+                  : mode === 'forgot'
+                    ? 'Enter your e-mail and we’ll send you a link to reset it.'
+                    : 'Pick a password you don’t use anywhere else.'}
+            </p>
+          )}
 
-          {ticket ? (
+          {mode === 'forgot' && !ticket ? (
+            sent === 'sent' ? (
+              <div className="mt-7 rounded-lg border border-line bg-subtle p-4 text-[13px]" data-testid="forgot-sent">
+                <MailCheck size={20} className="mb-2 text-[#00B884]" />
+                If an account exists for <b>{email}</b>, a reset link is on its way. It works for 1 hour — check your spam folder too.
+              </div>
+            ) : sent === 'no-mail' || config?.mail === false ? (
+              <div className="mt-7 rounded-lg border border-line bg-subtle p-4 text-[13px] text-fg-muted" data-testid="forgot-no-mail">
+                E-mail isn’t set up on this server, so we can’t send reset links. Ask an admin of your workspace to give you a temporary password
+                (Settings → People), or sign in with Google if it’s available.
+              </div>
+            ) : (
+              <form onSubmit={forgot} className="mt-7 space-y-3.5">
+                <Field label="Email">
+                  <input autoFocus className="input h-10" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+                </Field>
+                <button className="btn btn-primary h-10 w-full text-[14px]" disabled={busy}>
+                  Send reset link <ArrowRight size={16} />
+                </button>
+              </form>
+            )
+          ) : mode === 'reset' && !ticket ? (
+            <form onSubmit={reset} className="mt-7 space-y-3.5">
+              <Field label="New password">
+                <input autoFocus className="input h-10" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" />
+              </Field>
+              <Field label="Repeat it">
+                <input className="input h-10" type="password" required minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              </Field>
+              <button className="btn btn-primary h-10 w-full text-[14px]" disabled={busy}>
+                Save and sign in <ArrowRight size={16} />
+              </button>
+            </form>
+          ) : ticket ? (
             <form onSubmit={verify} className="space-y-4">
               <div>
                 <h2 className="text-[22px] font-bold">Two-factor authentication</h2>
@@ -111,7 +190,16 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
             <Field label="Email">
               <input className="input h-10" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
             </Field>
-            <Field label="Password">
+            <Field
+              label="Password"
+              extra={
+                mode === 'login' ? (
+                  <Link to="/forgot-password" className="text-[12px] font-medium text-primary hover:underline">
+                    Forgot password?
+                  </Link>
+                ) : undefined
+              }
+            >
               <input className="input h-10" type="password" required minLength={mode === 'register' ? 6 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
             </Field>
             {mode === 'register' && (
@@ -125,6 +213,15 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
           </form>
           )}
 
+          {(mode === 'login' || mode === 'register') && !ticket && config?.google && (
+            <>
+              <div className="my-4 flex items-center gap-3 text-[11px] text-fg-faint uppercase">
+                <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+              </div>
+              <GoogleButton clientId={config.google} onCredential={google} />
+            </>
+          )}
+
           {mode === 'login' && !ticket && (
             <button
               onClick={() => submit(undefined, { email: 'demo@renwu.dev', password: 'password123' })}
@@ -136,7 +233,11 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
           )}
 
           <p className={cn('mt-6 text-center text-[13px] text-fg-muted', ticket && 'hidden')}>
-            {mode === 'login' ? (
+            {mode === 'forgot' || mode === 'reset' ? (
+              <Link to="/login" className="font-medium text-primary hover:underline">
+                Back to sign in
+              </Link>
+            ) : mode === 'login' ? (
               <>
                 Don&apos;t have an account?{' '}
                 <Link to="/register" className="font-medium text-primary hover:underline">
@@ -158,11 +259,48 @@ export default function LoginPage({ mode }: { mode: 'login' | 'register' }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, extra, children }: { label: string; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[12px] font-medium text-fg-muted">{label}</span>
+      <span className="mb-1.5 flex items-center justify-between text-[12px] font-medium text-fg-muted">
+        {label}
+        {extra}
+      </span>
       {children}
     </label>
   );
+}
+
+/** Google Identity Services button (shown only when the server has a Google client id). */
+function GoogleButton({ clientId, onCredential }: { clientId: string; onCredential: (credential: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const cb = useRef(onCredential);
+  cb.current = onCredential;
+  useEffect(() => {
+    let cancelled = false;
+    type Gsi = { accounts?: { id?: { initialize: (o: object) => void; renderButton: (el: HTMLElement, o: object) => void } } };
+    const render = () => {
+      const id = (window as unknown as { google?: Gsi }).google?.accounts?.id;
+      if (!id || cancelled || !box.current) return;
+      id.initialize({ client_id: clientId, callback: (r: { credential: string }) => cb.current(r.credential), ux_mode: 'popup' });
+      id.renderButton(box.current, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'rectangular', width: Math.min(400, box.current.offsetWidth || 400) });
+    };
+    let script = document.querySelector<HTMLScriptElement>('script[data-gsi]');
+    if ((window as unknown as { google?: Gsi }).google?.accounts?.id) render();
+    else {
+      if (!script) {
+        script = document.createElement('script');
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true;
+        script.dataset.gsi = '1';
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', render);
+    }
+    return () => {
+      cancelled = true;
+      script?.removeEventListener('load', render);
+    };
+  }, [clientId]);
+  return <div ref={box} className="flex min-h-10 justify-center" data-testid="google-button" />;
 }

@@ -122,7 +122,9 @@ function Profile() {
   };
   const changePassword = async () => {
     try {
-      await api.post('/auth/password', { current, next });
+      // Other devices are signed out; this one continues with the fresh session it gets back.
+      const r = await api.post<{ token?: string }>('/auth/password', { current, next });
+      if (r.token) useAuth.getState().setAuth(r.token, useAuth.getState().user!);
       setCurrent('');
       setNext('');
       toast.success('Password changed');

@@ -53,12 +53,39 @@ export function verify2faTicket(ticket: string): string | null {
 }
 
 export function verifyToken(token: string): string | null {
+  return verifyTokenClaims(token)?.sub ?? null;
+}
+
+function verifyTokenClaims(token: string): { sub: string; iat: number } | null {
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as { sub?: string };
-    return payload.sub ?? null;
+    const payload = jwt.verify(token, JWT_SECRET) as { sub?: string; iat?: number };
+    return payload.sub ? { sub: payload.sub, iat: payload.iat ?? 0 } : null;
   } catch {
     return null;
   }
+}
+
+/** Public address of the app (links in e-mails). Never taken from request headers. */
+export const appUrl = () =>
+  (process.env.APP_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:5173')).replace(/\/+$/, '');
+
+/* Sessions issued before a user's `sessionsValidAfter` are refused (cached for 30 s per user). */
+const cutoffs = new Map<string, { at: number; value: number }>();
+async function sessionCutoff(userId: string) {
+  const c = cutoffs.get(userId);
+  if (c && Date.now() - c.at < 30_000) return c.value;
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { sessionsValidAfter: true } });
+  const value = u?.sessionsValidAfter?.getTime() ?? 0;
+  cutoffs.set(userId, { at: Date.now(), value });
+  return value;
+}
+
+/** Sign a person out everywhere; returns a fresh session token for the current device. */
+export async function revokeSessions(userId: string) {
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000); // JWT iat has second precision
+  await prisma.user.update({ where: { id: userId }, data: { sessionsValidAfter: at } });
+  cutoffs.set(userId, { at: Date.now(), value: at.getTime() });
+  return signToken(userId);
 }
 
 const tokenSeen = new Map<string, number>();
@@ -66,7 +93,12 @@ const tokenSeen = new Map<string, number>();
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : undefined;
-  let userId = token && !token.startsWith('rw_') ? verifyToken(token) : null;
+  let userId: string | null = null;
+  if (token && !token.startsWith('rw_')) {
+    const claims = verifyTokenClaims(token);
+    if (claims && claims.iat * 1000 < (await sessionCutoff(claims.sub))) return next(new HttpError(401, 'Your session ended — please sign in again'));
+    userId = claims?.sub ?? null;
+  }
   if (token?.startsWith('rw_')) {
     // Personal API token (Settings → API).
     const hash = createHash('sha256').update(token).digest('hex');

@@ -2,7 +2,7 @@ import { FEATURES } from '../../lib/features';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook } from 'lucide-react';
+import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook, LogOut } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import { cn, copyToClipboard, timeAgo } from '../../lib/utils';
@@ -202,6 +202,28 @@ export function SecuritySettings() {
             </button>
           </div>
         )}
+      </div>
+      <div className="card mt-4 flex items-start gap-3 p-5">
+        <LogOut size={20} className="mt-0.5 text-fg-faint" />
+        <div className="flex-1">
+          <div className="text-[14px] font-semibold">Sign out of other devices</div>
+          <div className="text-[13px] text-fg-muted">Ends every other session (other browsers, phones). You stay signed in here. Changing or resetting your password does this too.</div>
+        </div>
+        <button
+          className="btn btn-secondary btn-sm"
+          onClick={async () => {
+            if (!(await confirmDialog({ title: 'Sign out of all other devices?', confirmText: 'Sign them out' }))) return;
+            try {
+              const r = await api.post<{ token: string }>('/auth/logout-others');
+              useAuth.getState().setAuth(r.token, useAuth.getState().user!);
+              toast.success('Other devices are signed out');
+            } catch (e) {
+              toast.error(errorMessage(e));
+            }
+          }}
+        >
+          Sign out others
+        </button>
       </div>
     </>
   );
