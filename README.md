@@ -74,7 +74,10 @@ Biến môi trường tuỳ chọn (đặt trên service **renwu** và **renwu-w
 |---|---|
 | `SMTP_URL` | Bật gửi email thông báo, ví dụ `smtps://user:pass@smtp.example.com:465` |
 | `MAIL_FROM` | Người gửi, mặc định `Renwu <no-reply@renwu.app>` |
-| `APP_URL` | Địa chỉ app dùng trong link của email, ví dụ `https://renwu-production.up.railway.app` |
+| `APP_URL` | Địa chỉ app dùng trong link email / lịch iCal; mặc định lấy từ `RAILWAY_PUBLIC_DOMAIN` |
+| `GOOGLE_CLIENT_ID` | Bật nút **Continue with Google** (OAuth client ID loại *Web application* tạo trong Google Cloud Console; thêm địa chỉ app vào *Authorized JavaScript origins*) |
+| `APP_TZ` | Múi giờ cho sự kiện cả ngày trong lịch iCal (mặc định `SEED_TZ`, rồi `UTC`) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Tuỳ chọn: khoá Web Push cố định; nếu không đặt, server tự tạo một lần và lưu (mã hoá) trong DB |
 
 Thùng rác (Trash) tự xoá vĩnh viễn mục quá 30 ngày (chạy trong service web vì file nằm trên volume của web).
 
@@ -210,6 +213,23 @@ Email — phạm vi List / Space / toàn Workspace.
   xem/mở task, danh sách bên phải, "Locate" để tự lấy toạ độ cho các task chỉ có địa chỉ chữ. Field Location
   có ô tìm địa chỉ (OpenStreetMap Nominatim qua server, cache + tối đa 1 request/giây). Bản đồ dùng tile
   OpenStreetMap; có thể đổi nguồn tile bằng biến build `VITE_MAP_TILES`, đổi geocoder bằng `GEOCODER_URL`.
+
+**Bổ sung (bản 2026-12-03)**
+- **Đăng nhập:** "Forgot password?" gửi link đặt lại (1 giờ, dùng 1 lần; cần `SMTP_URL`), **Continue with Google**
+  (cần `GOOGLE_CLIENT_ID`), Settings → Security → **Sign out of other devices**; đặt lại/đổi mật khẩu cũng đăng
+  xuất các thiết bị khác.
+- **Giao comment (Assigned comments):** nút *Assign* khi viết comment hoặc menu "Assign to…" trên comment; người
+  được giao nhận thông báo, thấy ở Home → *Assigned comments*, bấm **Resolve** khi xong (người viết được báo).
+- **View:** view riêng tư (ổ khoá, chỉ mình thấy), **Set as default view** cho mọi người, **Public link…** cho
+  view của Space/Folder/List (trang chỉ đọc `/p/view/…`, giữ bộ lọc/nhóm của view; không lộ mô tả, comment, email).
+- **Calendar sync:** Settings → Calendar sync tạo link `.ics` riêng (task của tôi hoặc mọi thứ tôi thấy) để thêm vào
+  Google Calendar / Outlook / Apple Calendar; có thể tạo lại hoặc tắt link.
+- **Thông báo đẩy trên trình duyệt:** Settings → Notifications → *Browser notifications on this device*; mọi
+  thông báo Inbox được đẩy (mã hoá đầu-cuối) kể cả khi đã đóng tab, bấm vào mở đúng task.
+- **Time in Status:** mục *Time in status* trong task; widget Dashboard **Time in status**, **Cycle time**
+  (từ lần đầu "in progress" tới done), **Lead time** (từ lúc tạo tới done), **Burnup**.
+- **Teams (nhóm người dùng):** Settings → People → Teams; gõ `@nhóm` để nhắc cả nhóm, chọn nhóm trong ô
+  Assignees để giao cho tất cả thành viên.
 
 ### Phím tắt
 

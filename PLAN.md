@@ -199,3 +199,21 @@ Quyết định đáng chú ý:
   bước Layerize ~88 ms/khung. Giờ chỉ thẻ đang di chuyển có transform; nội dung thẻ/dòng được memo; cột/nhóm dài
   render 50 thẻ một lần, cuộn tới đâu nạp tới đó. Cùng một thao tác kéo (cột 120 thẻ, CPU chậm 4×): thời gian JS
   34,7 s → 1,6 s; p95 khung hình ~750 ms → ~110 ms.
+
+## 14. Bảy mục ClickUp còn thiếu (2026-12-03)
+1. Quên/đặt lại mật khẩu qua email (token 1 giờ, lưu hash, chống dò email, giới hạn tần suất), đăng nhập Google
+   (kiểm chữ ký RS256 theo JWKS của Google, audience, issuer, hạn, email đã xác minh), `User.sessionsValidAfter`
+   để đăng xuất các thiết bị khác (kiểm `iat` của JWT, cache 30 s).
+2. Assigned comments: `Comment.assigneeId/resolvedAt/resolvedById`, Home → Assigned comments, thông báo
+   `comment_assigned` / `comment_resolved`.
+3. View: `View.ownerId` (riêng tư), `isDefault`, `publicToken`; trang public dùng lại `filterTasks/groupTasks` ở client,
+   server chỉ gửi giá trị custom field mà view lọc/nhóm theo.
+4. Lịch iCal: `CalendarFeed` (token bí mật theo người × workspace), RFC 5545 (escape, gập dòng 75 octet, CRLF),
+   sự kiện cả ngày theo `APP_TZ`; quyền xem kiểm lại mỗi lần tải.
+5. Web Push: thư viện `web-push`, khoá VAPID tự tạo lưu mã hoá trong `AppSetting`, service worker `/sw.js`;
+   endpoint chỉ nhận dịch vụ push thật (FCM, Mozilla, Apple, Windows) để chặn SSRF.
+6. Time in Status tính từ Activity `status` (from/to + thời điểm); báo cáo `/reports/status-time`.
+7. `UserGroup` + `UserGroupMember`; mention `group:<id>` được mở rộng thành thành viên ở server.
+- Test: mỗi mục một bộ test API + giao diện; email qua SMTP giả, Google qua bộ ký JWT giả, push qua dịch vụ push
+  giả HTTPS và giải mã payload theo RFC 8291.
+
