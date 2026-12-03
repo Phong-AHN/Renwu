@@ -8,11 +8,13 @@ import { setEmitter } from './lib/realtime.js';
 import { QUEUE_NAME, getQueue, type JobName } from './lib/queue.js';
 import { cleanup, runDueReminders, runReminders, runScheduledRecurrence, stopStaleTimers } from './jobs.js';
 import { registerWebhooks } from './lib/outbound.js';
+import { registerPush } from './lib/push.js';
 import { registerAutomations, runDueAutomations } from './lib/automations.js';
 
 // Changes made by worker jobs (e.g. repeating tasks) can trigger automations too.
 registerAutomations();
 registerWebhooks();
+registerPush();
 
 if (!hasRedis()) {
   console.log('[worker] REDIS_URL is not set — nothing to do. Exiting.');

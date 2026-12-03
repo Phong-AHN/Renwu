@@ -11,6 +11,7 @@ import { authorize, isAdminRole, requireMember } from '../lib/access.js';
 import { decryptSecret, encryptSecret } from '../lib/secrets.js';
 import { generateSecret, otpauthUrl, verifyTotp } from '../lib/totp.js';
 import { WEBHOOK_EVENTS, assertPublicUrl, deliver, mailEnabled } from '../lib/outbound.js';
+import { checkPushEndpoint, pushToUser, vapidKeys } from '../lib/push.js';
 import { UPLOAD_DIR } from '../lib/uploads.js';
 import { invalidate } from '../lib/realtime.js';
 
@@ -20,15 +21,15 @@ router.get('/config', (_req, res) => res.json({ email: mailEnabled() }));
 
 /* ----------------------------- Notification settings ----------------------------- */
 
-export const NOTIFICATION_TYPES = ['assigned', 'status', 'priority', 'due_date', 'comment', 'mention', 'due_soon', 'overdue', 'chat_mention', 'dm', 'chat_reply', 'doc_comment', 'automation', 'form', 'reminder'] as const;
+export const NOTIFICATION_TYPES = ['assigned', 'status', 'priority', 'due_date', 'comment', 'mention', 'due_soon', 'overdue', 'chat_mention', 'dm', 'chat_reply', 'doc_comment', 'automation', 'form', 'reminder', 'comment_assigned', 'comment_resolved'] as const;
 
 router.get('/me/notifications', async (req, res) => {
   const u = await prisma.user.findUniqueOrThrow({ where: { id: req.userId }, select: { notifyPrefs: true } });
-  res.json({ ...{ muted: [], email: false }, ...parseJSON(u.notifyPrefs, {}), emailAvailable: mailEnabled() });
+  res.json({ ...{ muted: [], email: false, push: true }, ...parseJSON(u.notifyPrefs, {}), emailAvailable: mailEnabled() });
 });
 
 router.put('/me/notifications', async (req, res) => {
-  const body = z.object({ muted: z.array(z.enum(NOTIFICATION_TYPES)).default([]), email: z.boolean().default(false) }).parse(req.body);
+  const body = z.object({ muted: z.array(z.enum(NOTIFICATION_TYPES)).default([]), email: z.boolean().default(false), push: z.boolean().default(true) }).parse(req.body);
   await prisma.user.update({ where: { id: req.userId }, data: { notifyPrefs: JSON.stringify(body) } });
   res.json(body);
 });
@@ -245,6 +246,42 @@ router.put('/notepad', async (req, res) => {
     update: { content },
   });
   res.json({ content: n.content, updatedAt: n.updatedAt });
+});
+
+/* ----------------------------- Browser push ----------------------------- */
+
+router.get('/push/key', async (_req, res) => {
+  res.json({ publicKey: (await vapidKeys()).publicKey });
+});
+
+router.post('/push/subscribe', async (req, res) => {
+  const body = z
+    .object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) })
+    .parse(req.body);
+  if (!checkPushEndpoint(body.endpoint)) throw badRequest('This browser’s push service is not supported');
+  const ua = String(req.header('user-agent') || '').slice(0, 200) || null;
+  await prisma.pushSubscription.upsert({
+    where: { endpoint: body.endpoint },
+    create: { userId: req.userId, endpoint: body.endpoint, p256dh: body.keys.p256dh, auth: body.keys.auth, userAgent: ua },
+    // A device that was signed in as someone else now belongs to the current person.
+    update: { userId: req.userId, p256dh: body.keys.p256dh, auth: body.keys.auth, userAgent: ua },
+  });
+  res.json({ ok: true, devices: await prisma.pushSubscription.count({ where: { userId: req.userId } }) });
+});
+
+router.post('/push/unsubscribe', async (req, res) => {
+  const { endpoint } = z.object({ endpoint: z.string().max(1000) }).parse(req.body);
+  await prisma.pushSubscription.deleteMany({ where: { endpoint, userId: req.userId } });
+  res.json({ ok: true });
+});
+
+router.get('/push/devices', async (req, res) => {
+  res.json({ devices: await prisma.pushSubscription.count({ where: { userId: req.userId } }) });
+});
+
+router.post('/push/test', async (req, res) => {
+  const sent = await pushToUser(req.userId, { title: 'Renwu', body: 'Browser notifications are on. You’ll see updates here even when Renwu is closed.', url: '/inbox', tag: 'test' });
+  res.json({ sent });
 });
 
 export default router;

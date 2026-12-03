@@ -1,9 +1,10 @@
 import { FEATURES } from '../../lib/features';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook, LogOut, CalendarSync, RefreshCw } from 'lucide-react';
+import { Copy, KeyRound, Plus, Send, ShieldCheck, Trash2, Upload, Webhook, LogOut, CalendarSync, RefreshCw, BellRing } from 'lucide-react';
 import { api, errorMessage, queryClient } from '../../lib/api';
+import { currentSubscription, disablePush, enablePush, pushSupported } from '../../lib/push';
 import { useMe, useWorkspace } from '../../lib/hooks';
 import { cn, copyToClipboard, timeAgo } from '../../lib/utils';
 import { useAuth } from '../../store/auth';
@@ -102,12 +103,57 @@ export function NotificationSettings() {
         </div>
         <Toggle on={data.email} disabled={!data.emailAvailable} onChange={(v) => save({ email: v })} />
       </div>
+      <BrowserPushRow />
       {TYPES.filter(([k]) => FEATURES.chat || !['dm', 'chat_mention', 'chat_reply'].includes(k)).map(([k, l]) => (
         <div key={k} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
           <span className="flex-1 text-[13px]">{l}</span>
           <Toggle on={!data.muted.includes(k)} onChange={(v) => save({ muted: v ? data.muted.filter((x) => x !== k) : [...data.muted, k] })} />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** "Browser notifications" for this device (Web Push). */
+function BrowserPushRow() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    currentSubscription().then((s) => setOn(!!s && Notification.permission === 'granted'));
+  }, []);
+  const supported = pushSupported();
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    try {
+      if (v) await enablePush();
+      else await disablePush();
+      setOn(v);
+      if (v) toast.success('Browser notifications are on for this device');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async () => {
+    const r = await api.post<{ sent: number }>('/push/test').catch((e) => (toast.error(errorMessage(e)), null));
+    if (r) toast.success(r.sent ? `Test sent to ${r.sent} device(s)` : 'No device is subscribed yet');
+  };
+  return (
+    <div className="flex items-center gap-3 border-b border-line px-4 py-3" data-testid="browser-push">
+      <BellRing size={16} className="text-fg-faint" />
+      <div className="flex-1">
+        <div className="text-[13px] font-medium">Browser notifications on this device</div>
+        <div className="text-xs text-fg-muted">
+          {supported ? 'Pop-up notifications even when Renwu isn’t open. Turn on for each computer or phone you use.' : 'This browser doesn’t support notifications.'}
+        </div>
+      </div>
+      {on && (
+        <button className="btn btn-ghost btn-sm" onClick={test}>
+          Send test
+        </button>
+      )}
+      <Toggle on={!!on} disabled={!supported || busy || on === null} onChange={toggle} />
     </div>
   );
 }

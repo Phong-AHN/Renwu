@@ -13,6 +13,7 @@ import { CommandPalette } from './CommandPalette';
 import { DialogHost } from '../ui/Modal';
 import { SaveTemplateHost } from '../library/Templates';
 import { PageLoader } from '../ui/misc';
+import { syncPush } from '../../lib/push';
 
 export function AppShell() {
   const isMobile = useIsMobile();
@@ -24,6 +25,10 @@ export function AppShell() {
     setMobileNav(false);
   }, [where, setMobileNav]);
   const token = useAuth((s) => s.token);
+  // A device that already allows notifications follows whoever signs in on it.
+  useEffect(() => {
+    if (token) void syncPush();
+  }, [token]);
   const { workspaceId, setWorkspaceId, theme, taskId, openTask } = useUI();
   const { data: workspaces } = useWorkspaces();
   const { data: bootstrap, isError } = useBootstrap();

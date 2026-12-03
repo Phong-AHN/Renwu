@@ -1,5 +1,5 @@
 import type { Prisma, Status } from '@prisma/client';
-import { prisma, userSelect, parseJSON, toDate, badRequest, notFound, htmlToText } from './core.js';
+import { prisma, userSelect, parseJSON, toDate, badRequest, notFound, htmlToText, appUrl } from './core.js';
 import { emitToUser, invalidate } from './realtime.js';
 import { enqueue } from './queue.js';
 
@@ -209,7 +209,7 @@ export async function notifyUsers(opts: {
   if (!recipients.length) return;
   // Respect each person's notification settings.
   const prefs = await prisma.user.findMany({ where: { id: { in: recipients } }, select: { id: true, email: true, notifyPrefs: true } });
-  const prefOf = (id: string) => parseJSON<{ muted?: string[]; email?: boolean }>(prefs.find((p) => p.id === id)?.notifyPrefs ?? '{}', {});
+  const prefOf = (id: string) => parseJSON<{ muted?: string[]; email?: boolean; push?: boolean }>(prefs.find((p) => p.id === id)?.notifyPrefs ?? '{}', {});
   const typeKey = opts.type === 'comment_mention' ? 'mention' : opts.type;
   recipients = recipients.filter((u) => !(prefOf(u).muted ?? []).includes(typeKey));
   if (!recipients.length) return;
@@ -231,7 +231,16 @@ export async function notifyUsers(opts: {
     const email = prefs.find((x) => x.id === userId)?.email;
     if (mailer && p.email && email && !email.endsWith('.renwu.local')) {
       const subject = `${actor?.name ?? 'Renwu'} ${opts.text.slice(0, 80)}${n.task ? ` — ${n.task.name}` : ''}`;
-      void mailer(email, subject, `${actor?.name ?? 'Renwu'} ${opts.text}${n.task ? `\n\nTask: ${n.task.name}` : ''}\n\n${process.env.APP_URL ?? ''}${n.task ? `/t/${n.task.id}` : '/inbox'}`);
+      void mailer(email, subject, `${actor?.name ?? 'Renwu'} ${opts.text}${n.task ? `\n\nTask: ${n.task.name}` : ''}\n\n${appUrl()}${n.task ? `/t/${n.task.id}` : '/inbox'}`);
+    }
+    // Browser push to the devices this person turned on (Settings → Notifications).
+    if (pusher && p.push !== false) {
+      pusher(userId, {
+        title: n.task ? n.task.name : (actor?.name ?? 'Renwu'),
+        body: `${actor?.name ?? 'Renwu'} ${opts.text}`.slice(0, 240),
+        url: n.task ? `/t/${n.task.id}` : '/inbox',
+        tag: n.id,
+      });
     }
   }
 }
@@ -277,6 +286,11 @@ export async function emitTaskEvent(e: TaskEvent) {
 
 /** Optional hook to e-mail notifications (registered by lib/outbound when SMTP is configured). */
 let mailer: ((to: string, subject: string, text: string) => Promise<unknown>) | null = null;
+let pusher: ((userId: string, payload: { title: string; body: string; url: string; tag?: string }) => void) | null = null;
+export const setNotificationPusher = (fn: typeof pusher) => {
+  pusher = fn;
+};
+
 export const setNotificationMailer = (fn: typeof mailer) => {
   mailer = fn;
 };

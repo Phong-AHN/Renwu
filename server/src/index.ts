@@ -26,6 +26,7 @@ import geoRoutes from './routes/geo.js';
 import calendarRoutes, { publicCalendar } from './routes/calendar.js';
 import { flushCollab } from './lib/collab.js';
 import { registerWebhooks } from './lib/outbound.js';
+import { registerPush } from './lib/push.js';
 import { registerAutomations } from './lib/automations.js';
 import { purgeExpiredTrash } from './lib/trash.js';
 
@@ -53,6 +54,7 @@ app.use('/api/public', publicRouter, publicForms, publicCalendar);
 app.use('/api/workspaces', requireAuth, workspaceRoutes);
 registerAutomations();
 registerWebhooks();
+registerPush();
 app.use('/api', requireAuth, libraryRoutes, automationRoutes, sharingRoutes, formRoutes, planningRoutes, accountRoutes, whiteboardRoutes, geoRoutes, calendarRoutes, hierarchyRoutes, taskRoutes, collabRoutes, contentRoutes, importRoutes);
 
 // Trash items expire after 30 days. Purged here (not in the worker) because files live on this service's volume.

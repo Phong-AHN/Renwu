@@ -33,6 +33,7 @@
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
     "tsx": "^4.19.4",
+    "web-push": "^3.6.7",
     "yjs": "^13.6.33",
     "zod": "^3.25.0"
   },
@@ -44,6 +45,7 @@
     "@types/node": "^22.15.0",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
+    "@types/web-push": "^3.6.4",
     "typescript": "^5.8.3"
   }
 }
