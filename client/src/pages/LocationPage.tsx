@@ -1,11 +1,12 @@
 import { downloadCsv } from '../lib/csv';
 import { format } from 'date-fns';
 import { AutomationsModal } from '../components/library/Automations';
+import { PublicLinkPanel } from '../components/library/DocExtras';
 import { CsvImportModal } from '../components/views/CsvImport';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe, Download, Upload, Map as MapIcon } from 'lucide-react';
+import { Activity, BarChart3, CalendarDays, ChevronDown, ChevronRight, GanttChart, Kanban, Layers, List as ListIcon, MoreHorizontal, Pencil, Plus, Star, Table2, Trash2, Users, Copy, Folder, Archive, Zap, AlignLeft, UsersRound, Network, ClipboardList, Globe, Download, Upload, Map as MapIcon, Lock, Pin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage, queryClient } from '../lib/api';
 import { useMe, useTasks, useViews, useWorkspace } from '../lib/hooks';
@@ -90,7 +91,8 @@ export default function LocationPage({ type }: { type: LocationType }) {
   const visibleRef = useRef<Task[]>([]);
 
   const viewId = params.viewId ?? lastViews[locKey];
-  const view = views?.find((v) => v.id === viewId) ?? views?.[0];
+  const view = views?.find((v) => v.id === viewId) ?? views?.find((v) => v.isDefault) ?? views?.[0];
+  const [newPrivate, setNewPrivate] = useState(false);
   const [config, setConfig] = useViewConfig(view);
   const { data: tasks, isLoading } = useTasks(exists ? loc : null, { archived: !!config?.showArchived });
 
@@ -166,6 +168,7 @@ export default function LocationPage({ type }: { type: LocationType }) {
         name: t.label,
         type: t.type,
         config: t.type === 'table' ? { columns: ['assignees', 'status', 'dueDate', 'priority', 'tags', 'timeEstimate'] } : undefined,
+        private: newPrivate || undefined,
       });
       await queryClient.invalidateQueries({ queryKey: ['views', type, id] });
       navigate(`${basePath}/${v.id}`);
@@ -183,6 +186,15 @@ export default function LocationPage({ type }: { type: LocationType }) {
     const created = await api.post<View>('/views', { parentType: type, parentId: id, name: `${v.name} copy`, type: v.type, config: v.config });
     await queryClient.invalidateQueries({ queryKey: ['views', type, id] });
     navigate(`${basePath}/${created.id}`);
+  };
+  const updateView = async (v: View, patch: { private?: boolean; isDefault?: boolean }, done: string) => {
+    try {
+      await api.patch(`/views/${v.id}`, patch);
+      await queryClient.invalidateQueries({ queryKey: ['views', type, id] });
+      toast.success(done);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
   };
   const deleteView = async (v: View) => {
     if (!(await confirmDialog({ title: `Delete view "${v.name}"?`, confirmText: 'Delete', danger: true }))) return;
@@ -266,6 +278,16 @@ export default function LocationPage({ type }: { type: LocationType }) {
               >
                 <span className={cn(active ? 'text-primary' : 'text-fg-faint')}>{viewIcon(v.type)}</span>
                 {v.name}
+                {v.private && (
+                  <span title="Private view — only you see it" data-private-view>
+                    <Lock size={11} className="text-fg-faint" />
+                  </span>
+                )}
+                {v.publicToken && (
+                  <span title="Shared with a public link">
+                    <Globe size={11} className="text-[#00B884]" />
+                  </span>
+                )}
               </button>
               {active && (
                 <Popover
@@ -277,6 +299,35 @@ export default function LocationPage({ type }: { type: LocationType }) {
                       <MenuItem icon={<Copy size={14} />} onClick={() => (close(), duplicateView(v))}>
                         Duplicate view
                       </MenuItem>
+                      {wd.role !== 'guest' && (
+                        <>
+                          <div className="menu-sep" />
+                          {v.private ? (
+                            <MenuItem icon={<Users size={14} />} onClick={() => (close(), updateView(v, { private: false }, 'Everyone here can see this view now'))}>
+                              Share with everyone
+                            </MenuItem>
+                          ) : (
+                            <>
+                              <MenuItem icon={<Lock size={14} />} onClick={() => (close(), updateView(v, { private: true }, 'Only you can see this view now'))}>
+                                Make private
+                              </MenuItem>
+                              <MenuItem
+                                icon={<Pin size={14} className={cn(v.isDefault && 'fill-current text-primary')} />}
+                                onClick={() => (close(), updateView(v, { isDefault: !v.isDefault }, v.isDefault ? 'No default view' : 'Default view for everyone'))}
+                              >
+                                {v.isDefault ? 'Default view ✓' : 'Set as default view'}
+                              </MenuItem>
+                              {type !== 'workspace' && (
+                                <Popover placement="right-start" render={() => <PublicLinkPanel kind="views" id={v.id} token={v.publicToken} />}>
+                                  <button className="menu-item w-full">
+                                    <Globe size={14} /> Public link…
+                                  </button>
+                                </Popover>
+                              )}
+                            </>
+                          )}
+                        </>
+                      )}
                       <MenuItem icon={<Download size={14} />} onClick={() => (close(), exportCsv())}>
                         Export to CSV
                       </MenuItem>
@@ -304,6 +355,10 @@ export default function LocationPage({ type }: { type: LocationType }) {
           render={({ close }) => (
             <div className="menu w-[300px]">
               <div className="menu-label">Add view</div>
+              <label className="mx-2 mb-1 flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-[12px] text-fg-muted hover:bg-hover">
+                <input type="checkbox" className="accent-[#7b68ee]" checked={newPrivate} onChange={(e) => setNewPrivate(e.target.checked)} />
+                <Lock size={12} /> Private view (only I see it)
+              </label>
               {VIEW_TYPES.map((t) => (
                 <button key={t.type} className="menu-item" onClick={() => (close(), addView(t))}>
                   <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary-soft text-primary">{t.icon}</span>

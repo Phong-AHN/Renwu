@@ -366,6 +366,12 @@ export interface View {
   parentId: string;
   order: number;
   config: ViewConfig;
+  /** Only its owner sees it. */
+  private?: boolean;
+  ownerId?: string | null;
+  /** Opened first at this location (unless you last used another view). */
+  isDefault?: boolean;
+  publicToken?: string | null;
 }
 
 export type LocationType = 'workspace' | 'space' | 'folder' | 'list';

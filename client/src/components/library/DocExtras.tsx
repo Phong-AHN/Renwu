@@ -12,18 +12,21 @@ import { RichEditor, RichView } from '../editor/RichEditor';
 /* ----------------------------- Public link ----------------------------- */
 
 /** Popover body: turn a read-only public link on/off for a Doc or task. */
-export function PublicLinkPanel({ kind, id, token }: { kind: 'docs' | 'tasks'; id: string; token: string | null | undefined }) {
+const PUBLIC_PATH = { docs: 'doc', tasks: 'task', views: 'view' } as const;
+const PUBLIC_WHAT = { docs: 'Doc (with its pages)', tasks: 'task', views: 'view — task names, statuses, dates, priority, tags and assignees; no descriptions or comments' } as const;
+
+export function PublicLinkPanel({ kind, id, token }: { kind: 'docs' | 'tasks' | 'views'; id: string; token: string | null | undefined }) {
   const [value, setValue] = useState(token ?? null);
   const [busy, setBusy] = useState(false);
-  const url = value ? `${location.origin}/p/${kind === 'docs' ? 'doc' : 'task'}/${value}` : '';
+  const url = value ? `${location.origin}/p/${PUBLIC_PATH[kind]}/${value}` : '';
   const set = async (enabled: boolean) => {
     setBusy(true);
     try {
       const res = await api.post<{ publicToken: string | null }>(`/${kind}/${id}/share`, { enabled });
       setValue(res.publicToken);
-      queryClient.invalidateQueries({ queryKey: [kind === 'docs' ? 'doc' : 'task', id] });
+      queryClient.invalidateQueries({ queryKey: kind === 'views' ? ['views'] : [kind === 'docs' ? 'doc' : 'task', id] });
       if (res.publicToken) {
-        copyToClipboard(`${location.origin}/p/${kind === 'docs' ? 'doc' : 'task'}/${res.publicToken}`);
+        copyToClipboard(`${location.origin}/p/${PUBLIC_PATH[kind]}/${res.publicToken}`);
         toast.success('Public link created and copied');
       }
     } catch (e) {
@@ -38,7 +41,7 @@ export function PublicLinkPanel({ kind, id, token }: { kind: 'docs' | 'tasks'; i
         <Globe size={16} className={cn('mt-0.5', value ? 'text-[#00B884]' : 'text-fg-muted')} />
         <div className="flex-1">
           <div className="text-[13px] font-semibold">Share publicly</div>
-          <div className="text-xs text-fg-muted">Anyone with the link can view this {kind === 'docs' ? 'Doc (with its pages)' : 'task'} — no account needed. Read-only.</div>
+          <div className="text-xs text-fg-muted">Anyone with the link can see this {PUBLIC_WHAT[kind]} — no account needed. Read-only.</div>
         </div>
         <button
           disabled={busy}

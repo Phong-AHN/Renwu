@@ -12,7 +12,7 @@ import { prisma, badRequest, notFound, userSelect, parseJSON } from '../lib/core
 import { authorize, requireMember } from '../lib/access.js';
 import { invalidate } from '../lib/realtime.js';
 import { UPLOAD_DIR } from '../lib/uploads.js';
-import { mentionIds, notifyUsers, htmlToText } from '../lib/tasks.js';
+import { mentionIds, notifyUsers, htmlToText, effectiveStatuses } from '../lib/tasks.js';
 import { resetCollab } from '../lib/collab.js';
 
 const router = Router();
@@ -131,6 +131,79 @@ publicRouter.get('/docs/:token', async (req, res) => {
   const doc = await prisma.doc.findUnique({ where: { publicToken: req.params.token }, select: { id: true, title: true, content: true, icon: true, updatedAt: true, archived: true, workspace: { select: { name: true } } } });
   if (!doc || doc.archived) throw notFound('Doc');
   res.json({ title: doc.title, content: doc.content, icon: doc.icon, updatedAt: doc.updatedAt, workspace: doc.workspace.name, pages: await publicPages(doc.id) });
+});
+
+/* A public view: tasks of one Space/Folder/List with what the view needs to filter and group them.
+ * Names, statuses, dates, priority, tags and assignee names are shown; descriptions, comments and
+ * e-mail addresses are not. Custom field values are included only for fields the view filters or
+ * groups by. */
+publicRouter.get('/views/:token', async (req, res) => {
+  const v = await prisma.view.findUnique({ where: { publicToken: req.params.token } });
+  if (!v || v.ownerId || v.parentType === 'workspace') throw notFound('View');
+  const config = parseJSON<Record<string, any>>(v.config, {});
+  const listWhere =
+    v.parentType === 'list'
+      ? { id: v.parentId }
+      : v.parentType === 'folder'
+        ? { folderId: v.parentId, archived: false }
+        : { spaceId: v.parentId, archived: false, OR: [{ folderId: null }, { folder: { archived: false } }] };
+  const lists = await prisma.list.findMany({ where: listWhere, select: { id: true, name: true, color: true, spaceId: true, folderId: true, archived: true } });
+  if (v.parentType === 'list' && (!lists.length || lists[0].archived)) throw notFound('View');
+  const place =
+    v.parentType === 'list'
+      ? lists[0]?.name
+      : v.parentType === 'folder'
+        ? (await prisma.folder.findUnique({ where: { id: v.parentId }, select: { name: true } }))?.name
+        : (await prisma.space.findUnique({ where: { id: v.parentId }, select: { name: true } }))?.name;
+  const usedFields = new Set<string>(
+    [...(Array.isArray(config.filters) ? config.filters.map((f: { field?: string }) => f.field) : []), config.groupBy]
+      .filter((f): f is string => typeof f === 'string' && f.startsWith('cf:'))
+      .map((f) => f.slice(3)),
+  );
+  const [tasks, fields, workspace, statusSets] = await Promise.all([
+    prisma.task.findMany({
+      where: { listId: { in: lists.map((l) => l.id) }, archived: false },
+      include: { status: true, assignees: { include: { user: { select: { id: true, name: true, color: true, avatarUrl: true } } } }, tags: { include: { tag: true } }, fieldValues: { where: { fieldId: { in: [...usedFields] } } }, list: { select: { id: true, name: true, color: true } }, _count: { select: { subtasks: true } } },
+      orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
+    }),
+    prisma.customField.findMany({ where: { id: { in: [...usedFields] } } }),
+    prisma.workspace.findUnique({ where: { id: v.workspaceId }, select: { name: true, prefix: true } }),
+    Promise.all(lists.map((l) => effectiveStatuses(l.id))),
+  ]);
+  const statuses = [...new Map(statusSets.flat().map((s) => [s.name.toLowerCase(), s])).values()];
+  res.json({
+    name: v.name,
+    type: v.type,
+    place,
+    workspace: workspace?.name,
+    prefix: workspace?.prefix,
+    config: { groupBy: config.groupBy, filters: config.filters, filterMatch: config.filterMatch, sort: config.sort, sort2: config.sort2, showClosed: config.showClosed, subtasks: config.subtasks },
+    statuses: statuses.map((s) => ({ id: s.id, name: s.name, color: s.color, type: s.type, order: s.order })),
+    lists: lists.map(({ archived: _a, ...l }) => l),
+    fields: fields.map((f) => ({ ...f, config: parseJSON(f.config, {}) })),
+    tasks: tasks.map((t) => ({
+      id: t.id,
+      seq: t.seq,
+      name: t.name,
+      listId: t.listId,
+      list: t.list,
+      parentId: t.parentId,
+      status: { id: t.status.id, name: t.status.name, color: t.status.color, type: t.status.type, order: t.status.order },
+      statusId: t.statusId,
+      priority: t.priority,
+      startDate: t.startDate,
+      dueDate: t.dueDate,
+      points: t.points,
+      order: t.order,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      closedAt: t.closedAt,
+      assignees: t.assignees.map((a) => a.user),
+      tags: t.tags.map((x) => ({ id: x.tag.id, name: x.tag.name, color: x.tag.color })),
+      fields: Object.fromEntries(t.fieldValues.map((f) => [f.fieldId, parseJSON(f.value, null)])),
+      subtaskCount: t._count.subtasks,
+    })),
+  });
 });
 
 publicRouter.get('/tasks/:token', async (req, res) => {

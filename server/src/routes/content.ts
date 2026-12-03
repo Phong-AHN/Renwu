@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { Router } from 'express';
 import { trashDoc } from '../lib/trash.js';
 import { snapshotDocVersion } from './sharing.js';
@@ -25,15 +27,23 @@ export const DEFAULT_VIEW_CONFIG = {
 const parentKinds = ['workspace', 'space', 'folder', 'list'] as const;
 type ParentKind = (typeof parentKinds)[number];
 
-const serializeView = (v: { config: string }) => ({ ...v, config: { ...DEFAULT_VIEW_CONFIG, ...parseJSON(v.config, {}) } });
+const serializeView = (v: { config: string; ownerId?: string | null }) => ({ ...v, private: !!v.ownerId, config: { ...DEFAULT_VIEW_CONFIG, ...parseJSON(v.config, {}) } });
+
+/** A private view is visible to its owner only; to everyone else it doesn't exist. */
+async function viewFor(userId: string, id: string) {
+  const v = await prisma.view.findUnique({ where: { id } });
+  if (!v || (v.ownerId && v.ownerId !== userId)) throw notFound('View');
+  return v;
+}
 
 router.get('/views', async (req, res) => {
   const parentType = String(req.query.parentType) as ParentKind;
   const parentId = String(req.query.parentId);
   if (!parentKinds.includes(parentType)) throw badRequest('Invalid parentType');
   const workspaceId = await authorize(req.userId, parentType, parentId);
-  let views = await prisma.view.findMany({ where: { parentType, parentId }, orderBy: { order: 'asc' } });
-  if (!views.length) {
+  const mineOrShared = { parentType, parentId, OR: [{ ownerId: null }, { ownerId: req.userId }] };
+  let views = await prisma.view.findMany({ where: mineOrShared, orderBy: { order: 'asc' } });
+  if (!views.some((v) => !v.ownerId)) {
     const defaults = [
       { name: 'List', type: 'list' },
       { name: 'Board', type: 'board' },
@@ -44,7 +54,7 @@ router.get('/views', async (req, res) => {
         data: { ...d, workspaceId, parentType, parentId, order: i * 1000, config: JSON.stringify(DEFAULT_VIEW_CONFIG) },
       });
     }
-    views = await prisma.view.findMany({ where: { parentType, parentId }, orderBy: { order: 'asc' } });
+    views = await prisma.view.findMany({ where: mineOrShared, orderBy: { order: 'asc' } });
   }
   res.json(views.map(serializeView));
 });
@@ -57,47 +67,84 @@ router.post('/views', async (req, res) => {
       name: z.string().trim().min(1),
       type: z.enum(['list', 'board', 'calendar', 'gantt', 'table', 'workload', 'activity', 'team', 'timeline', 'mindmap', 'form', 'embed', 'map']),
       config: z.record(z.unknown()).optional(),
+      /** Private view: only its creator sees it (anyone with access may make one). */
+      private: z.boolean().optional(),
     })
     .parse(req.body);
-  const workspaceId = await authorize(req.userId, body.parentType, body.parentId, { manage: true });
+  const { private: isPrivate, ...fields } = body;
+  const workspaceId = await authorize(req.userId, body.parentType, body.parentId, isPrivate ? {} : { manage: true });
   const last = await prisma.view.findFirst({
     where: { parentType: body.parentType, parentId: body.parentId },
     orderBy: { order: 'desc' },
   });
   const view = await prisma.view.create({
     data: {
-      ...body,
+      ...fields,
       workspaceId,
+      ownerId: isPrivate ? req.userId : null,
       order: (last?.order ?? 0) + 1000,
       config: JSON.stringify({ ...DEFAULT_VIEW_CONFIG, ...(body.config ?? {}) }),
     },
   });
-  invalidate(workspaceId, [['views', body.parentType, body.parentId]], req.socketId);
+  if (!isPrivate) invalidate(workspaceId, [['views', body.parentType, body.parentId]], req.socketId);
   res.json(serializeView(view));
 });
 
 router.patch('/views/:id', async (req, res) => {
   const workspaceId = await authorize(req.userId, 'view', req.params.id);
   const body = z
-    .object({ name: z.string().trim().min(1).optional(), config: z.record(z.unknown()).optional(), order: z.number().optional() })
+    .object({
+      name: z.string().trim().min(1).optional(),
+      config: z.record(z.unknown()).optional(),
+      order: z.number().optional(),
+      private: z.boolean().optional(),
+      isDefault: z.boolean().optional(),
+    })
     .parse(req.body);
-  const existing = await prisma.view.findUniqueOrThrow({ where: { id: req.params.id } });
-  const view = await prisma.view.update({
-    where: { id: req.params.id },
-    data: {
-      name: body.name,
-      order: body.order,
-      config: body.config ? JSON.stringify({ ...parseJSON(existing.config, {}), ...body.config }) : undefined,
-    },
-  });
+  const existing = await viewFor(req.userId, req.params.id);
+  const data: Prisma.ViewUpdateInput = {
+    name: body.name,
+    order: body.order,
+    config: body.config ? JSON.stringify({ ...parseJSON(existing.config, {}), ...body.config }) : undefined,
+  };
+  const manage = () => authorize(req.userId, existing.parentType as ParentKind, existing.parentId, { manage: true });
+  if (body.private !== undefined && body.private !== !!existing.ownerId) {
+    await manage(); // taking a view away from everyone, or giving one to everyone
+    if (body.private) {
+      const shared = await prisma.view.count({ where: { parentType: existing.parentType, parentId: existing.parentId, ownerId: null } });
+      if (shared <= 1) throw badRequest('Keep at least one view everyone can see');
+      Object.assign(data, { ownerId: req.userId, isDefault: false, publicToken: null });
+    } else data.ownerId = null;
+  }
+  if (body.isDefault !== undefined) {
+    await manage();
+    if (body.isDefault && (existing.ownerId || body.private)) throw badRequest('A private view cannot be the default view');
+    if (body.isDefault) await prisma.view.updateMany({ where: { parentType: existing.parentType, parentId: existing.parentId, isDefault: true }, data: { isDefault: false } });
+    data.isDefault = body.isDefault;
+  }
+  const view = await prisma.view.update({ where: { id: existing.id }, data });
+  invalidate(workspaceId, [['views', view.parentType, view.parentId]], req.socketId);
+  res.json(serializeView(view));
+});
+
+/** Read-only public link to a view (List/Board style page, no sign-in). */
+router.post('/views/:id/share', async (req, res) => {
+  const workspaceId = await authorize(req.userId, 'view', req.params.id);
+  const v = await viewFor(req.userId, req.params.id);
+  await authorize(req.userId, v.parentType as ParentKind, v.parentId, { manage: true });
+  const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+  if (enabled && v.ownerId) throw badRequest('Make the view visible to everyone before sharing it publicly');
+  if (enabled && v.parentType === 'workspace') throw badRequest('Share a Space, Folder or List view instead of Everything');
+  const view = await prisma.view.update({ where: { id: v.id }, data: { publicToken: enabled ? randomBytes(18).toString('base64url') : null } });
   invalidate(workspaceId, [['views', view.parentType, view.parentId]], req.socketId);
   res.json(serializeView(view));
 });
 
 router.delete('/views/:id', async (req, res) => {
-  const workspaceId = await authorize(req.userId, 'view', req.params.id, { manage: true });
-  const v = await prisma.view.findUniqueOrThrow({ where: { id: req.params.id } });
-  const count = await prisma.view.count({ where: { parentType: v.parentType, parentId: v.parentId } });
+  const v = await viewFor(req.userId, req.params.id);
+  // Your own private views are yours to delete; shared ones need manage rights.
+  const workspaceId = await authorize(req.userId, 'view', req.params.id, v.ownerId ? {} : { manage: true });
+  const count = v.ownerId ? 2 : await prisma.view.count({ where: { parentType: v.parentType, parentId: v.parentId, ownerId: null } });
   if (count <= 1) throw badRequest('A location needs at least one view');
   await prisma.view.delete({ where: { id: v.id } });
   invalidate(workspaceId, [['views', v.parentType, v.parentId]], req.socketId);

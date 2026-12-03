@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Calendar, CheckCircle2, Circle, Flag, Paperclip } from 'lucide-react';
 import { RichView } from '../components/editor/RichEditor';
 import { Logo, StatusPill } from '../components/ui/misc';
-import { PRIORITIES, cn, formatBytes, fullDate } from '../lib/utils';
+import { PRIORITIES, cn, dueLabel, formatBytes, fullDate } from '../lib/utils';
+import { Avatar } from '../components/ui/Avatar';
+import { filterTasks, groupTasks, sortTasks, type ViewContext } from '../lib/taskView';
+import type { CustomField, GroupBy, List, Member, Status, Tag, Task, ViewConfig } from '../lib/types';
 
 /* Read-only pages for public share links (no sign-in). */
 
@@ -12,7 +15,7 @@ async function fetchPublic<T>(path: string): Promise<T | null> {
   return r.ok ? r.json() : null;
 }
 
-function Shell({ children, workspace }: { children: React.ReactNode; workspace?: string }) {
+function Shell({ children, workspace, wide }: { children: React.ReactNode; workspace?: string; wide?: boolean }) {
   return (
     <div className="min-h-screen bg-app">
       <header className="flex h-12 items-center gap-2 border-b border-line bg-surface px-5">
@@ -22,7 +25,7 @@ function Shell({ children, workspace }: { children: React.ReactNode; workspace?:
         <div className="flex-1" />
         <span className="rounded-md bg-hover px-2 py-0.5 text-[11px] text-fg-muted">Read-only</span>
       </header>
-      <main className="mx-auto max-w-[860px] px-6 py-10">{children}</main>
+      <main className={cn('mx-auto px-6 py-10', wide ? 'max-w-[1400px]' : 'max-w-[860px]')}>{children}</main>
     </div>
   );
 }
@@ -308,6 +311,129 @@ export function PublicForm() {
           {state === 'sending' ? 'Sending…' : 'Submit'}
         </button>
       </form>
+    </Shell>
+  );
+}
+
+/* ----------------------------- Public view ----------------------------- */
+
+interface PublicViewData {
+  name: string;
+  type: string;
+  place: string;
+  workspace: string;
+  prefix: string;
+  config: Partial<ViewConfig>;
+  statuses: Status[];
+  lists: List[];
+  fields: CustomField[];
+  tasks: (Task & { subtaskCount: number })[];
+}
+
+export function PublicViewPage() {
+  const { token } = useParams();
+  const [d, setD] = useState<PublicViewData | null | undefined>(undefined);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    fetchPublic<PublicViewData>(`views/${token}`).then(setD);
+  }, [token]);
+  useEffect(() => {
+    if (d) document.title = `${d.name} · ${d.place} · Renwu`;
+  }, [d]);
+  const groups = useMemo(() => {
+    if (!d) return [];
+    const members = [...new Map(d.tasks.flatMap((t) => t.assignees).map((u) => [u.id, u])).values()] as Member[];
+    const tags = [...new Map(d.tasks.flatMap((t) => t.tags).map((x) => [x.id, x])).values()] as Tag[];
+    const ctx: ViewContext = { userId: '', search, statuses: d.statuses, members, tags, lists: d.lists, fields: d.fields };
+    const config = { filters: [], filterMatch: 'all', showClosed: true, groupBy: 'status', sort: null, ...d.config } as ViewConfig;
+    const pool = config.subtasks === 'separate' ? d.tasks : d.tasks.filter((t) => !t.parentId);
+    const shown = sortTasks(filterTasks(pool, config, ctx), config.sort, config.sort2, d.fields);
+    const by: GroupBy = d.type === 'board' && (!config.groupBy || config.groupBy === 'none') ? 'status' : (config.groupBy ?? 'status');
+    return groupTasks(shown, by, ctx, { includeEmpty: d.type === 'board' && by === 'status' }).filter((g) => g.tasks.length || d.type === 'board');
+  }, [d, search]);
+  if (d === undefined) return <Shell>{null}</Shell>;
+  if (!d) return <NotShared />;
+  const count = groups.reduce((n, g) => n + g.tasks.length, 0);
+  const id = (t: Task) => `${d.prefix}-${t.seq}`;
+  const Meta = ({ t }: { t: PublicViewData['tasks'][number] }) => {
+    const prio = PRIORITIES.find((p) => p.value === t.priority);
+    return (
+      <span className="flex shrink-0 items-center gap-2 text-[12px] text-fg-muted">
+        {t.tags.slice(0, 3).map((x) => (
+          <span key={x.id} className="rounded px-1.5 py-px text-[11px] font-medium" style={{ background: `${x.color}22`, color: x.color }}>
+            {x.name}
+          </span>
+        ))}
+        {prio && <Flag size={12} style={{ color: prio.color }} fill={prio.color} />}
+        {t.dueDate && (
+          <span className="flex items-center gap-1">
+            <Calendar size={12} /> {dueLabel(t.dueDate)}
+          </span>
+        )}
+        <span className="flex -space-x-1">
+          {t.assignees.slice(0, 3).map((u) => (
+            <Avatar key={u.id} user={u} size="xs" />
+          ))}
+        </span>
+      </span>
+    );
+  };
+  return (
+    <Shell workspace={d.workspace} wide={d.type === 'board'}>
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <div className="flex-1">
+          <div className="text-[12px] text-fg-faint">{d.place}</div>
+          <h1 className="text-[26px] leading-tight font-bold">{d.name}</h1>
+          <div className="mt-1 text-[13px] text-fg-muted" data-testid="public-count">
+            {count} task{count === 1 ? '' : 's'}
+          </div>
+        </div>
+        <input className="input h-9 w-[240px]" placeholder="Search tasks…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+      {d.type === 'board' ? (
+        <div className="flex gap-3 overflow-x-auto pb-4">
+          {groups.map((g) => (
+            <div key={g.key} className="w-[280px] shrink-0 rounded-xl bg-subtle p-2" data-group={g.label}>
+              <div className="mb-2 flex items-center gap-2 px-1">
+                <StatusPill name={g.label} color={g.color} /> <span className="text-xs text-fg-faint">{g.tasks.length}</span>
+              </div>
+              <div className="space-y-2">
+                {g.tasks.map((t) => (
+                  <div key={t.id} className="rounded-lg border border-line bg-surface p-2.5" data-public-task={t.name}>
+                    <div className="mb-1 font-mono text-[10px] text-fg-faint">{id(t)}</div>
+                    <div className="text-[13px] font-medium">{t.name}</div>
+                    <div className="mt-2">
+                      <Meta t={t as PublicViewData['tasks'][number]} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {groups.map((g) => (
+            <section key={g.key} data-group={g.label}>
+              <div className="mb-1.5 flex items-center gap-2">
+                {g.kind === 'status' ? <StatusPill name={g.label} color={g.color} /> : <span className="text-[12px] font-semibold uppercase" style={{ color: g.color }}>{g.label}</span>}
+                <span className="text-xs text-fg-faint">{g.tasks.length}</span>
+              </div>
+              <div className="overflow-hidden rounded-lg border border-line bg-surface">
+                {g.tasks.map((t) => (
+                  <div key={t.id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-0" data-public-task={t.name}>
+                    {t.status.type === 'done' || t.status.type === 'closed' ? <CheckCircle2 size={15} className="shrink-0 text-[#00B884]" /> : <Circle size={15} className="shrink-0" style={{ color: t.status.color }} />}
+                    <span className="w-[70px] shrink-0 font-mono text-[11px] text-fg-faint">{id(t)}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13px]">{t.name}</span>
+                    <Meta t={t as PublicViewData['tasks'][number]} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+          {!count && <div className="py-16 text-center text-[13px] text-fg-muted">No tasks to show.</div>}
+        </div>
+      )}
     </Shell>
   );
 }
